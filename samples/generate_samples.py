@@ -28,6 +28,7 @@ from openpyxl.workbook.defined_name import DefinedName
 from openpyxl.worksheet.worksheet import Worksheet
 
 SAMPLES_DIR = Path(__file__).resolve().parent
+PACKAGED_SAMPLES_DIR = SAMPLES_DIR.parent / "src" / "officepilot" / "samples"
 PERIODS = ("Q3 2025", "Q1 2026", "Q2 2026", "Q3 2026")
 PERIOD_COLS = ("B", "C", "D", "E")
 
@@ -514,10 +515,11 @@ def generate_sample(output_path: Path, *, broken: bool) -> Path:
 
 
 def main() -> None:
-    clean_path = generate_sample(SAMPLES_DIR / "acme_q3_2026_clean.xlsx", broken=False)
-    broken_path = generate_sample(SAMPLES_DIR / "acme_q3_2026_broken.xlsx", broken=True)
-    print(f"Generated: {clean_path}")
-    print(f"Generated: {broken_path}")
+    for target_dir in (SAMPLES_DIR, PACKAGED_SAMPLES_DIR):
+        clean_path = generate_sample(target_dir / "acme_q3_2026_clean.xlsx", broken=False)
+        broken_path = generate_sample(target_dir / "acme_q3_2026_broken.xlsx", broken=True)
+        print(f"Generated: {clean_path}")
+        print(f"Generated: {broken_path}")
 
 
 if __name__ == "__main__":

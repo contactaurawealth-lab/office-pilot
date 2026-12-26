@@ -1,0 +1,2091 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;">
+  <title>OfficePilot Audit Report — acme_q3_2026_clean.xlsx</title>
+  <style>
+    :root {
+      --canvas: #F7F4ED;
+      --surface: #FFFFFF;
+      --row-alt: #FAF8F3;
+      --border: #DED8CC;
+      --ink: #171717;
+      --slate: #575E66;
+      --navy: #1B365D;
+      --verified: #1E6F4E;
+      --verified-bg: #E6F4EE;
+      --warning: #A86400;
+      --warning-bg: #FEF3D6;
+      --blocker: #B42318;
+      --blocker-bg: #FDECEA;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 28px 24px 48px;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; }
+
+    .header-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-top: 3px solid var(--navy);
+      padding: 20px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .header-card h1 {
+      margin: 0 0 6px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 6px 20px;
+      font-size: 12.5px;
+      color: var(--slate);
+    }
+
+    .meta-grid strong { color: var(--ink); font-weight: 600; }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 12px;
+      word-break: break-all;
+    }
+
+    .tnum { font-variant-numeric: tabular-nums; }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 3px;
+      font-size: 11.5px;
+      font-weight: 700;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+
+    .badge-pass { color: var(--verified); background: var(--verified-bg); border-color: var(--verified); }
+    .badge-warn { color: var(--warning); background: var(--warning-bg); border-color: var(--warning); }
+    .badge-fail { color: var(--blocker); background: var(--blocker-bg); border-color: var(--blocker); }
+    .badge-cert { font-size: 12.5px; padding: 7px 14px; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 14px 16px;
+    }
+
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--slate);
+      margin-bottom: 4px;
+    }
+
+    .kpi-value {
+      font-size: 26px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--navy);
+      line-height: 1.15;
+    }
+
+    .kpi-value.ok { color: var(--verified); }
+    .kpi-value.warn { color: var(--warning); }
+    .kpi-value.fail { color: var(--blocker); }
+
+    section.panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin-bottom: 22px;
+      padding: 18px 20px;
+    }
+
+    section.panel h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .search-input {
+      flex: 1 1 240px;
+      max-width: 360px;
+      padding: 7px 10px;
+      font-size: 13px;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border);
+    }
+
+    .search-input:focus, .filter-btn:focus {
+      outline: 2px solid var(--navy);
+      outline-offset: 1px;
+    }
+
+    .filter-group { display: flex; flex-wrap: wrap; gap: 6px; }
+
+    .filter-btn {
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--slate);
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .filter-btn.active {
+      color: #FFFFFF;
+      background: var(--navy);
+      border-color: var(--navy);
+    }
+
+    .table-wrap { overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+
+    thead th {
+      position: sticky;
+      top: 0;
+      background: var(--navy);
+      color: #FFFFFF;
+      font-weight: 600;
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 2px solid var(--navy);
+      white-space: nowrap;
+    }
+
+    thead th.num, tbody td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+    tbody tr { border-bottom: 1px solid var(--border); }
+    tbody tr:nth-child(even) { background: var(--row-alt); }
+    tbody tr.lineage-row { cursor: pointer; }
+    tbody tr.lineage-row:hover { background: #F0ECE1; }
+    tbody td { padding: 8px 10px; vertical-align: top; }
+
+    .hidden { display: none !important; }
+
+    .citation-bar {
+      margin-top: 10px;
+      padding: 9px 12px;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--slate);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      min-height: 36px;
+    }
+
+    .citation-bar code {
+      color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      word-break: break-all;
+    }
+
+    .empty-state {
+      padding: 16px;
+      color: var(--slate);
+      font-style: italic;
+      background: var(--canvas);
+      border: 1px solid var(--border);
+    }
+
+    footer {
+      font-size: 11.5px;
+      color: var(--slate);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    @media (max-width: 720px) {
+      body { padding: 14px 12px 32px; }
+      .header-card { padding: 16px; }
+      section.panel { padding: 14px; }
+    }
+
+    @media print {
+      body { background: #FFFFFF; padding: 0; font-size: 11px; }
+      .toolbar, .citation-bar { display: none !important; }
+      .header-card, section.panel, .kpi-card { break-inside: avoid; border-color: #CCCCCC; }
+      thead th { background: #1B365D !important; color: #FFFFFF !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header-card">
+      <div>
+        <h1>Financial Reporting Audit Report</h1>
+        <div class="meta-grid">
+          <div><strong>Workbook:</strong> acme_q3_2026_clean.xlsx</div>
+          <div><strong>Output Deck:</strong> acme_q3_2026_board_deck.pptx</div>
+          <div><strong>Generated (UTC):</strong> <span class="tnum">2026-12-26T15:28:51Z</span></div>
+          <div><strong>Engine:</strong> xlcalculator</div>
+          <div><strong>SHA-256 (short):</strong> <span class="mono">414856e0eb7c</span></div>
+          <div><strong>OfficePilot:</strong> v0.1.0</div>
+        </div>
+        <div class="meta-grid" style="margin-top:6px;">
+          <div><strong>Full SHA-256:</strong> <span class="mono">414856e0eb7cb2c79a8be688d9744831741d7e71f551546472eed7b5b908212f</span></div>
+        </div>
+      </div>
+      <div>
+        
+          <span class="badge badge-pass badge-cert">PASSED — 0 Blockers, 0 Warnings</span>
+        
+      </div>
+    </header>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Total Validation Checks</div>
+        <div class="kpi-value">12</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Blockers</div>
+        <div class="kpi-value ok">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Warnings</div>
+        <div class="kpi-value ok">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Passed Checks</div>
+        <div class="kpi-value ok">12</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Lineage Entries</div>
+        <div class="kpi-value">59</div>
+      </div>
+    </div>
+
+    <section class="panel">
+      <h2>Validation Checks</h2>
+      
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Check ID</th>
+              <th>Category</th>
+              <th>Severity</th>
+              <th>Affected Cells</th>
+              <th class="num">Expected</th>
+              <th class="num">Actual</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            
+            <tr>
+              <td class="mono">err_cells_clean</td>
+              <td>ERROR_CELLS</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">—</td>
+              <td class="num mono">—</td>
+              <td class="num mono">—</td>
+              <td>No spreadsheet error tokens found across statement or mapped sheets.</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">ext_links_clean</td>
+              <td>EXTERNAL_LINKS</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">—</td>
+              <td class="num mono">—</td>
+              <td class="num mono">—</td>
+              <td>No external workbook links found in XML relationships or formulas.</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">cache_freshness_verified</td>
+              <td>CACHE_FRESHNESS</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">—</td>
+              <td class="num mono">—</td>
+              <td class="num mono">—</td>
+              <td>All formula cells verified against independent recalculation.</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">formula_integrity_clean</td>
+              <td>FORMULA_INTEGRITY</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">—</td>
+              <td class="num mono">—</td>
+              <td class="num mono">—</td>
+              <td>No hardcoded numeric overrides detected inside multi-period formula rows.</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">bs_tieout_pass_B</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">BS!B10, BS!B16, BS!B19</td>
+              <td class="num mono">150.0</td>
+              <td class="num mono">150.0</td>
+              <td>Balance Sheet ties in Q3 2025 (delta +0.0000).</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">bs_tieout_pass_C</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">BS!C10, BS!C16, BS!C19</td>
+              <td class="num mono">162.5</td>
+              <td class="num mono">162.5</td>
+              <td>Balance Sheet ties in Q1 2026 (delta +0.0000).</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">bs_tieout_pass_D</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">BS!D10, BS!D16, BS!D19</td>
+              <td class="num mono">177.5</td>
+              <td class="num mono">177.5</td>
+              <td>Balance Sheet ties in Q2 2026 (delta +0.0000).</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">bs_tieout_pass_E</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">BS!E10, BS!E16, BS!E19</td>
+              <td class="num mono">196.0</td>
+              <td class="num mono">196.0</td>
+              <td>Balance Sheet ties in Q3 2026 (delta +0.0000).</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">cf_bs_cash_pass_B</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">CF!B14, BS!B5</td>
+              <td class="num mono">40.0</td>
+              <td class="num mono">40.0</td>
+              <td>CF Ending Cash ties to BS Cash in Q3 2025 (delta +0.0000).</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">cf_bs_cash_pass_C</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">CF!C14, BS!C5</td>
+              <td class="num mono">47.7</td>
+              <td class="num mono">47.7</td>
+              <td>CF Ending Cash ties to BS Cash in Q1 2026 (delta +0.0000).</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">cf_bs_cash_pass_D</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">CF!D14, BS!D5</td>
+              <td class="num mono">57.7</td>
+              <td class="num mono">57.7</td>
+              <td>CF Ending Cash ties to BS Cash in Q2 2026 (delta +0.0000).</td>
+            </tr>
+            
+            <tr>
+              <td class="mono">cf_bs_cash_pass_E</td>
+              <td>ACCOUNTING_TIEOUT</td>
+              <td>
+                
+                  <span class="badge badge-pass">PASS</span>
+                
+              </td>
+              <td class="mono">CF!E14, BS!E5</td>
+              <td class="num mono">71.0</td>
+              <td class="num mono">71.0</td>
+              <td>CF Ending Cash ties to BS Cash in Q3 2026 (delta +0.0000).</td>
+            </tr>
+            
+          </tbody>
+        </table>
+      </div>
+      
+    </section>
+
+    <section class="panel">
+      <h2>Cell-Level Lineage Ledger</h2>
+      <div class="toolbar">
+        <input id="lineage-search" class="search-input" type="search" placeholder="Filter by KPI, cell (e.g. IS!E14), formula, or value..." aria-label="Filter lineage ledger">
+        <div class="filter-group" id="slide-filters" role="group" aria-label="Filter by slide or origin">
+          <button type="button" class="filter-btn active" data-filter-type="all" data-filter-val="all">All</button>
+          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="2">Slide 2</button>
+          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="3">Slide 3</button>
+          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="4">Slide 4</button>
+          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="5">Slide 5</button>
+          <button type="button" class="filter-btn" data-filter-type="origin" data-filter-val="FORMULA_VERIFIED">Verified</button>
+          <button type="button" class="filter-btn" data-filter-type="origin" data-filter-val="FORMULA_CACHED_UNVERIFIED">Cached/Unverified</button>
+          <button type="button" class="filter-btn" data-filter-type="origin" data-filter-val="CONSTANT_HARDCODED">Hardcoded</button>
+        </div>
+      </div>
+
+      
+      <div class="table-wrap">
+        <table id="lineage-table">
+          <thead>
+            <tr>
+              <th class="num">Slide</th>
+              <th>Element</th>
+              <th class="num">Rendered Value</th>
+              <th>Source Cell</th>
+              <th>Raw Formula</th>
+              <th class="num">Cached vs. Recalculated</th>
+              <th>Origin</th>
+            </tr>
+          </thead>
+          <tbody>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B5 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_rev_q3</td>
+              <td class="num">$125.0M</td>
+              <td class="mono">KPI_Summary!B5</td>
+              <td class="mono">=IS!E5</td>
+              <td class="num mono">
+                125.0
+                /
+                125
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B6 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_rev_yoy_q3</td>
+              <td class="num">25.0%</td>
+              <td class="mono">KPI_Summary!B6</td>
+              <td class="mono">=(IS!E5-IS!B5)/IS!B5</td>
+              <td class="num mono">
+                0.25
+                /
+                0.25
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B7 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_gm_q3</td>
+              <td class="num">68.0%</td>
+              <td class="mono">KPI_Summary!B7</td>
+              <td class="mono">=IS!E19</td>
+              <td class="num mono">
+                0.68
+                /
+                0.68
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B8 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_ebitda_q3</td>
+              <td class="num">$34.8M</td>
+              <td class="mono">KPI_Summary!B8</td>
+              <td class="mono">=IS!E14</td>
+              <td class="num mono">
+                34.8
+                /
+                34.8
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B9 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_ebitda_margin_q3</td>
+              <td class="num">27.8%</td>
+              <td class="mono">KPI_Summary!B9</td>
+              <td class="mono">=IS!E20</td>
+              <td class="num mono">
+                0.2784
+                /
+                0.2784
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_ni_q3</td>
+              <td class="num">$21.0M</td>
+              <td class="mono">KPI_Summary!B10</td>
+              <td class="mono">=IS!E18</td>
+              <td class="num mono">
+                21.0
+                /
+                21
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B11 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_fcf_q3</td>
+              <td class="num">$17.3M</td>
+              <td class="mono">KPI_Summary!B11</td>
+              <td class="mono">=CF!E10</td>
+              <td class="num mono">
+                17.3
+                /
+                17.3
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="2"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B12 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">2</td>
+              <td>kpi_card_kpi_cash_q3</td>
+              <td class="num">$71.0M</td>
+              <td class="mono">KPI_Summary!B12</td>
+              <td class="mono">=BS!E5</td>
+              <td class="num mono">
+                71.0
+                /
+                71
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!B5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_B5</td>
+              <td class="num">$100.0M</td>
+              <td class="mono">IS!B5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                100
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!C5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_C5</td>
+              <td class="num">$108.0M</td>
+              <td class="mono">IS!C5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                108
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!D5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_D5</td>
+              <td class="num">$115.0M</td>
+              <td class="mono">IS!D5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                115
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_E5</td>
+              <td class="num">$125.0M</td>
+              <td class="mono">IS!E5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                125
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!B14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_B14</td>
+              <td class="num">$20.0M</td>
+              <td class="mono">IS!B14</td>
+              <td class="mono">=B12+B13</td>
+              <td class="num mono">
+                20.0
+                /
+                20
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!C14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_C14</td>
+              <td class="num">$24.2M</td>
+              <td class="mono">IS!C14</td>
+              <td class="mono">=C12+C13</td>
+              <td class="num mono">
+                24.2
+                /
+                24.2
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!D14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_D14</td>
+              <td class="num">$28.5M</td>
+              <td class="mono">IS!D14</td>
+              <td class="mono">=D12+D13</td>
+              <td class="num mono">
+                28.5
+                /
+                28.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>chart_rev_ebitda_IS_E14</td>
+              <td class="num">$34.8M</td>
+              <td class="mono">IS!E14</td>
+              <td class="mono">=E12+E13</td>
+              <td class="num mono">
+                34.8
+                /
+                34.8
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E19 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>table_gm_latest</td>
+              <td class="num">68.0%</td>
+              <td class="mono">IS!E19</td>
+              <td class="mono">=E7/E5</td>
+              <td class="num mono">
+                0.68
+                /
+                0.68
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="3"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E20 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">3</td>
+              <td>table_em_latest</td>
+              <td class="num">27.8%</td>
+              <td class="mono">IS!E20</td>
+              <td class="mono">=E14/E5</td>
+              <td class="num mono">
+                0.2784
+                /
+                0.2784
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!B5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_B5</td>
+              <td class="num">$100.0M</td>
+              <td class="mono">IS!B5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                100
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!C5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_C5</td>
+              <td class="num">$108.0M</td>
+              <td class="mono">IS!C5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                108
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!D5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_D5</td>
+              <td class="num">$115.0M</td>
+              <td class="mono">IS!D5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                115
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_E5</td>
+              <td class="num">$125.0M</td>
+              <td class="mono">IS!E5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                125
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!B7 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_B7</td>
+              <td class="num">$65.0M</td>
+              <td class="mono">IS!B7</td>
+              <td class="mono">=B5-B6</td>
+              <td class="num mono">
+                65.0
+                /
+                65
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!C7 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_C7</td>
+              <td class="num">$71.3M</td>
+              <td class="mono">IS!C7</td>
+              <td class="mono">=C5-C6</td>
+              <td class="num mono">
+                71.28
+                /
+                71.28
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!D7 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_D7</td>
+              <td class="num">$77.0M</td>
+              <td class="mono">IS!D7</td>
+              <td class="mono">=D5-D6</td>
+              <td class="num mono">
+                77.05
+                /
+                77.05
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E7 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_E7</td>
+              <td class="num">$85.0M</td>
+              <td class="mono">IS!E7</td>
+              <td class="mono">=E5-E6</td>
+              <td class="num mono">
+                85.0
+                /
+                85
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!B14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_B14</td>
+              <td class="num">$20.0M</td>
+              <td class="mono">IS!B14</td>
+              <td class="mono">=B12+B13</td>
+              <td class="num mono">
+                20.0
+                /
+                20
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!C14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_C14</td>
+              <td class="num">$24.2M</td>
+              <td class="mono">IS!C14</td>
+              <td class="mono">=C12+C13</td>
+              <td class="num mono">
+                24.2
+                /
+                24.2
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!D14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_D14</td>
+              <td class="num">$28.5M</td>
+              <td class="mono">IS!D14</td>
+              <td class="mono">=D12+D13</td>
+              <td class="num mono">
+                28.5
+                /
+                28.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E14 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_E14</td>
+              <td class="num">$34.8M</td>
+              <td class="mono">IS!E14</td>
+              <td class="mono">=E12+E13</td>
+              <td class="num mono">
+                34.8
+                /
+                34.8
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!B18 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_B18</td>
+              <td class="num">$10.5M</td>
+              <td class="mono">IS!B18</td>
+              <td class="mono">=B16-B17</td>
+              <td class="num mono">
+                10.5
+                /
+                10.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!C18 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_C18</td>
+              <td class="num">$13.5M</td>
+              <td class="mono">IS!C18</td>
+              <td class="mono">=C16-C17</td>
+              <td class="num mono">
+                13.5
+                /
+                13.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!D18 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_D18</td>
+              <td class="num">$16.5M</td>
+              <td class="mono">IS!D18</td>
+              <td class="mono">=D16-D17</td>
+              <td class="num mono">
+                16.5
+                /
+                16.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; IS!E18 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_IS_E18</td>
+              <td class="num">$21.0M</td>
+              <td class="mono">IS!E18</td>
+              <td class="mono">=E16-E17</td>
+              <td class="num mono">
+                21.0
+                /
+                21
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!B10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_B10</td>
+              <td class="num">$150.0M</td>
+              <td class="mono">BS!B10</td>
+              <td class="mono">=B8+B9</td>
+              <td class="num mono">
+                150.0
+                /
+                150
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!C10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_C10</td>
+              <td class="num">$162.5M</td>
+              <td class="mono">BS!C10</td>
+              <td class="mono">=C8+C9</td>
+              <td class="num mono">
+                162.5
+                /
+                162.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!D10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_D10</td>
+              <td class="num">$177.5M</td>
+              <td class="mono">BS!D10</td>
+              <td class="mono">=D8+D9</td>
+              <td class="num mono">
+                177.5
+                /
+                177.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!E10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_E10</td>
+              <td class="num">$196.0M</td>
+              <td class="mono">BS!E10</td>
+              <td class="mono">=E8+E9</td>
+              <td class="num mono">
+                196.0
+                /
+                196
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!B5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_B5</td>
+              <td class="num">$40.0M</td>
+              <td class="mono">BS!B5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                40
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!C5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_C5</td>
+              <td class="num">$47.7M</td>
+              <td class="mono">BS!C5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                47.7
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!D5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_D5</td>
+              <td class="num">$57.7M</td>
+              <td class="mono">BS!D5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                57.7
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="CONSTANT_HARDCODED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; BS!E5 [Hardcoded]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_BS_E5</td>
+              <td class="num">$71.0M</td>
+              <td class="mono">BS!E5</td>
+              <td class="mono">—</td>
+              <td class="num mono">
+                71
+                /
+                —
+              </td>
+              <td>
+                
+                  <span class="badge badge-warn">CONSTANT_HARDCODED</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!B8 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_B8</td>
+              <td class="num">$13.0M</td>
+              <td class="mono">CF!B8</td>
+              <td class="mono">=SUM(B5:B7)</td>
+              <td class="num mono">
+                13.0
+                /
+                13.0
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!C8 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_C8</td>
+              <td class="num">$15.7M</td>
+              <td class="mono">CF!C8</td>
+              <td class="mono">=SUM(C5:C7)</td>
+              <td class="num mono">
+                15.7
+                /
+                15.7
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!D8 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_D8</td>
+              <td class="num">$19.5M</td>
+              <td class="mono">CF!D8</td>
+              <td class="mono">=SUM(D5:D7)</td>
+              <td class="num mono">
+                19.5
+                /
+                19.5
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!E8 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_E8</td>
+              <td class="num">$24.3M</td>
+              <td class="mono">CF!E8</td>
+              <td class="mono">=SUM(E5:E7)</td>
+              <td class="num mono">
+                24.3
+                /
+                24.3
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!B10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_B10</td>
+              <td class="num">$8.0M</td>
+              <td class="mono">CF!B10</td>
+              <td class="mono">=B8-B9</td>
+              <td class="num mono">
+                8.0
+                /
+                8.0
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!C10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_C10</td>
+              <td class="num">$9.7M</td>
+              <td class="mono">CF!C10</td>
+              <td class="mono">=C8-C9</td>
+              <td class="num mono">
+                9.7
+                /
+                9.7
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!D10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_D10</td>
+              <td class="num">$13.0M</td>
+              <td class="mono">CF!D10</td>
+              <td class="mono">=D8-D9</td>
+              <td class="num mono">
+                13.0
+                /
+                13.0
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="4"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; CF!E10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">4</td>
+              <td>stmt_table_CF_E10</td>
+              <td class="num">$17.3M</td>
+              <td class="mono">CF!E10</td>
+              <td class="mono">=E8-E9</td>
+              <td class="num mono">
+                17.3
+                /
+                17.3
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B5 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_rev_q3</td>
+              <td class="num">$125.0M</td>
+              <td class="mono">KPI_Summary!B5</td>
+              <td class="mono">=IS!E5</td>
+              <td class="num mono">
+                125.0
+                /
+                125
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B6 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_rev_yoy_q3</td>
+              <td class="num">25.0%</td>
+              <td class="mono">KPI_Summary!B6</td>
+              <td class="mono">=(IS!E5-IS!B5)/IS!B5</td>
+              <td class="num mono">
+                0.25
+                /
+                0.25
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B7 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_gm_q3</td>
+              <td class="num">68.0%</td>
+              <td class="mono">KPI_Summary!B7</td>
+              <td class="mono">=IS!E19</td>
+              <td class="num mono">
+                0.68
+                /
+                0.68
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B8 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_ebitda_q3</td>
+              <td class="num">$34.8M</td>
+              <td class="mono">KPI_Summary!B8</td>
+              <td class="mono">=IS!E14</td>
+              <td class="num mono">
+                34.8
+                /
+                34.8
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B9 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_ebitda_margin_q3</td>
+              <td class="num">27.8%</td>
+              <td class="mono">KPI_Summary!B9</td>
+              <td class="mono">=IS!E20</td>
+              <td class="num mono">
+                0.2784
+                /
+                0.2784
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B10 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_ni_q3</td>
+              <td class="num">$21.0M</td>
+              <td class="mono">KPI_Summary!B10</td>
+              <td class="mono">=IS!E18</td>
+              <td class="num mono">
+                21.0
+                /
+                21
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B11 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_fcf_q3</td>
+              <td class="num">$17.3M</td>
+              <td class="mono">KPI_Summary!B11</td>
+              <td class="mono">=CF!E10</td>
+              <td class="num mono">
+                17.3
+                /
+                17.3
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B12 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_cash_q3</td>
+              <td class="num">$71.0M</td>
+              <td class="mono">KPI_Summary!B12</td>
+              <td class="mono">=BS!E5</td>
+              <td class="num mono">
+                71.0
+                /
+                71
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+            
+            <tr
+              class="lineage-row"
+              data-slide="5"
+              data-origin="FORMULA_VERIFIED"
+              data-citation="acme_q3_2026_clean.xlsx -&gt; KPI_Summary!B13 [Formula: Verified]"
+              tabindex="0"
+            >
+              <td class="num">5</td>
+              <td>audit_ledger_kpi_net_debt_q3</td>
+              <td class="num">($35.0M)</td>
+              <td class="mono">KPI_Summary!B13</td>
+              <td class="mono">=BS!E13+BS!E15-BS!E5</td>
+              <td class="num mono">
+                -35.0
+                /
+                -35
+              </td>
+              <td>
+                
+                  <span class="badge badge-pass">Verified</span>
+                
+              </td>
+            </tr>
+            
+          </tbody>
+        </table>
+      </div>
+      <div class="citation-bar" id="citation-bar">
+        <span>Click any row to inspect and copy its cell citation:</span>
+        <code id="citation-output">—</code>
+      </div>
+      
+    </section>
+
+    <section class="panel">
+      <h2>Layout &amp; Visual QA</h2>
+      
+        <div class="empty-state">0 layout blockers and 0 overflow warnings detected across all slides.</div>
+      
+    </section>
+
+    <footer>
+      <span>Generated offline by OfficePilot v0.1.0 — zero external network requests.</span>
+      <span class="mono">Workbook SHA-256: 414856e0eb7c</span>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const searchInput = document.getElementById("lineage-search");
+      const filterButtons = document.querySelectorAll("#slide-filters .filter-btn");
+      const rows = document.querySelectorAll("#lineage-table tbody tr.lineage-row");
+      const citationOutput = document.getElementById("citation-output");
+
+      let activeType = "all";
+      let activeVal = "all";
+
+      function applyFilters() {
+        const query = searchInput ? searchInput.value.trim().toLowerCase() : "";
+        rows.forEach((row) => {
+          const matchesFilter =
+            activeType === "all" ||
+            (activeType === "slide" && row.dataset.slide === activeVal) ||
+            (activeType === "origin" && row.dataset.origin === activeVal);
+          const text = (row.textContent || "").toLowerCase();
+          const matchesQuery = !query || text.includes(query);
+          row.classList.toggle("hidden", !(matchesFilter && matchesQuery));
+        });
+      }
+
+      if (searchInput) {
+        searchInput.addEventListener("input", applyFilters);
+      }
+
+      filterButtons.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          filterButtons.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          activeType = btn.dataset.filterType || "all";
+          activeVal = btn.dataset.filterVal || "all";
+          applyFilters();
+        });
+      });
+
+      function selectRow(row) {
+        const cite = row.dataset.citation || "";
+        if (citationOutput) {
+          citationOutput.textContent = cite;
+        }
+        if (cite && navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(cite).catch(() => {});
+        }
+      }
+
+      rows.forEach((row) => {
+        row.addEventListener("click", () => selectRow(row));
+        row.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            selectRow(row);
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

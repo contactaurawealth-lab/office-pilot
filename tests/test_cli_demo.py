@@ -59,6 +59,35 @@ def test_cli_demo_generates_clean_and_refuses_broken(tmp_path: Path) -> None:
     assert (out_dir / "broken_override" / "acme_q3_2026_draft_override.pptx").is_file()
 
 
+def test_cli_demo_works_from_isolated_cwd_outside_repo(tmp_path: Path) -> None:
+    binary = _officepilot_bin()
+    isolated_cwd = tmp_path / "outside_repo"
+    isolated_cwd.mkdir()
+    out_dir = isolated_cwd / "out"
+    proc = subprocess.run(  # noqa: S603 - resolved local console script, shell=False
+        [binary, "demo", "--output-dir", str(out_dir)],
+        cwd=isolated_cwd,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr={proc.stderr}\nstdout={proc.stdout}"
+    assert "passed=True" in proc.stdout
+    assert "refused=True" in proc.stdout
+
+    expected = (
+        out_dir / "clean" / "acme_q3_2026_board_deck.pptx",
+        out_dir / "clean" / "acme_q3_2026_board_deck_audit.json",
+        out_dir / "clean" / "acme_q3_2026_board_deck_audit.html",
+        out_dir / "broken_override" / "acme_q3_2026_draft_override.pptx",
+        out_dir / "broken_override" / "acme_q3_2026_draft_override_audit.json",
+        out_dir / "broken_override" / "acme_q3_2026_draft_override_audit.html",
+    )
+    for artifact in expected:
+        assert artifact.is_file(), f"Missing demo artifact: {artifact}"
+
+
 def test_bare_cli_starts_clean_stdio_mcp() -> None:
     binary = _officepilot_bin()
     init_req = {

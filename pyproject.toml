@@ -26,6 +26,12 @@ dependencies = [
     "xlcalculator>=0.5.0",
 ]
 
+[project.urls]
+Homepage = "https://contactaurawealth-lab.github.io/office-pilot/"
+Repository = "https://github.com/contactaurawealth-lab/office-pilot"
+Issues = "https://github.com/contactaurawealth-lab/office-pilot/issues"
+Changelog = "https://github.com/contactaurawealth-lab/office-pilot/blob/main/CHANGELOG.md"
+
 [project.optional-dependencies]
 windows-com = ["pywin32>=308; sys_platform == 'win32'"]
 

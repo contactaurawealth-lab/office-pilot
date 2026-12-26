@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from contextlib import ExitStack
+from importlib import resources
 from pathlib import Path
 from typing import Literal
 
@@ -17,6 +19,8 @@ from officepilot.validate import validate_workbook
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 _SAMPLES_DIR = _REPO_ROOT / "samples"
+_CLEAN_SAMPLE_NAME = "acme_q3_2026_clean.xlsx"
+_BROKEN_SAMPLE_NAME = "acme_q3_2026_broken.xlsx"
 _CLI_ENGINES: tuple[Literal["xlcalculator", "libreoffice", "excel_com", "none"], ...] = (
     "xlcalculator",
     "libreoffice",
@@ -79,16 +83,44 @@ def _run_pipeline(
     )
 
 
+def _resolve_sample_path(filename: str, stack: ExitStack) -> Path | None:
+    """Resolve a demo workbook from packaged resources first, then repo-root ``samples/``."""
+    try:
+        traversable = resources.files("officepilot.samples").joinpath(filename)
+        if traversable.is_file():
+            return stack.enter_context(resources.as_file(traversable))
+    except (ModuleNotFoundError, FileNotFoundError):
+        pass
+    fallback = _SAMPLES_DIR / filename
+    return fallback if fallback.is_file() else None
+
+
 def _cmd_demo(output_dir: Path, recalc_engine: RecalcEngine) -> int:
-    clean_xlsx = _SAMPLES_DIR / "acme_q3_2026_clean.xlsx"
-    broken_xlsx = _SAMPLES_DIR / "acme_q3_2026_broken.xlsx"
-    if not clean_xlsx.is_file() or not broken_xlsx.is_file():
-        print(
-            f"Sample workbooks not found under {_SAMPLES_DIR}. "
-            "Run from the OfficePilot repository or run 'python samples/generate_samples.py'.",
-            file=sys.stderr,
+    with ExitStack() as stack:
+        clean_xlsx = _resolve_sample_path(_CLEAN_SAMPLE_NAME, stack)
+        broken_xlsx = _resolve_sample_path(_BROKEN_SAMPLE_NAME, stack)
+        if clean_xlsx is None or broken_xlsx is None:
+            print(
+                f"Sample workbooks not found in officepilot.samples or {_SAMPLES_DIR}. "
+                "Run 'python samples/generate_samples.py' to regenerate them.",
+                file=sys.stderr,
+            )
+            return 1
+        return _run_demo_with_samples(
+            clean_xlsx=clean_xlsx,
+            broken_xlsx=broken_xlsx,
+            output_dir=output_dir,
+            recalc_engine=recalc_engine,
         )
-        return 1
+
+
+def _run_demo_with_samples(
+    *,
+    clean_xlsx: Path,
+    broken_xlsx: Path,
+    output_dir: Path,
+    recalc_engine: RecalcEngine,
+) -> int:
 
     print("OfficePilot v0.1.0 Demo")
     print("=" * 72)
