@@ -1,0 +1,32 @@
+# Upstream reference repositories (never commit)
+.references/
+
+# Python virtual environments & caches
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Packaging & build artifacts
+dist/
+build/
+*.egg-info/
+
+# Environment & OS metadata
+.env
+.env.*
+.DS_Store
+Thumbs.db
+
+# Office temporary lock files
+~$*.xlsx
+~$*.pptx
+~$*.xlsm
+~$*.docx
+
+# Local preview artifacts
+tmp_demo/

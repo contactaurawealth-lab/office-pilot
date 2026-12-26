@@ -1,0 +1,285 @@
+"""Unified CLI entrypoint: MCP stdio server, 10-second demo, and direct deck compiler."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from typing import Literal
+
+from officepilot.audit import run_visual_qa, write_audit_html, write_audit_json
+from officepilot.compiler import CompileOptions, compile_deck
+from officepilot.exceptions import CompilationBlockedError, OfficePilotError
+from officepilot.ingest import load_workbook_ingested, lock_manifest, propose_kpi_mapping
+from officepilot.ingest.recalc import RecalcEngine
+from officepilot.mcp_server.server import create_server
+from officepilot.validate import validate_workbook
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+_SAMPLES_DIR = _REPO_ROOT / "samples"
+_CLI_ENGINES: tuple[Literal["xlcalculator", "libreoffice", "excel_com", "none"], ...] = (
+    "xlcalculator",
+    "libreoffice",
+    "excel_com",
+    "none",
+)
+
+
+def _run_pipeline(
+    *,
+    workbook_path: Path,
+    output_dir: Path,
+    deck_filename: str,
+    recalc_engine: RecalcEngine,
+    allow_blocked: bool,
+    report_title: str,
+) -> tuple[bool, int, int, Path, Path, Path, int, str]:
+    out_dir = output_dir.expanduser().resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pptx_target = out_dir / deck_filename
+    stem = pptx_target.stem
+
+    with load_workbook_ingested(workbook_path, recalc_engine=recalc_engine) as wb:
+        locked = lock_manifest(propose_kpi_mapping(wb), wb.metadata.sha256)
+        report = validate_workbook(wb, locked)
+        result = compile_deck(
+            wb,
+            locked,
+            report,
+            pptx_target,
+            options=CompileOptions(
+                report_title=report_title,
+                allow_blocked=allow_blocked,
+                allowed_output_root=out_dir,
+            ),
+        )
+
+    json_path = write_audit_json(
+        result.audit_manifest,
+        out_dir / f"{stem}_audit.json",
+        allowed_output_root=out_dir,
+    )
+    html_path = write_audit_html(
+        result.audit_manifest,
+        out_dir / f"{stem}_audit.html",
+        layout_issues=result.layout_issues,
+        allowed_output_root=out_dir,
+    )
+    qa = run_visual_qa(result.output_path, result.layout_issues, render_previews=False)
+    qa_summary = f"{qa.blocker_count} blockers, {qa.warning_count} warnings"
+    return (
+        report.passed,
+        report.blocker_count,
+        report.warning_count,
+        result.output_path,
+        json_path,
+        html_path,
+        len(result.audit_manifest.entries),
+        qa_summary,
+    )
+
+
+def _cmd_demo(output_dir: Path, recalc_engine: RecalcEngine) -> int:
+    clean_xlsx = _SAMPLES_DIR / "acme_q3_2026_clean.xlsx"
+    broken_xlsx = _SAMPLES_DIR / "acme_q3_2026_broken.xlsx"
+    if not clean_xlsx.is_file() or not broken_xlsx.is_file():
+        print(
+            f"Sample workbooks not found under {_SAMPLES_DIR}. "
+            "Run from the OfficePilot repository or run 'python samples/generate_samples.py'.",
+            file=sys.stderr,
+        )
+        return 1
+
+    print("OfficePilot v0.1.0 Demo")
+    print("=" * 72)
+
+    # Run A: Clean reconciled workbook
+    clean_dir = output_dir / "clean"
+    passed, blockers, warnings, pptx_p, json_p, html_p, entries, qa = _run_pipeline(
+        workbook_path=clean_xlsx,
+        output_dir=clean_dir,
+        deck_filename="acme_q3_2026_board_deck.pptx",
+        recalc_engine=recalc_engine,
+        allow_blocked=False,
+        report_title="Acme Q3 2026 Financial Review",
+    )
+    print(f"[Run A] clean.xlsx   | passed={passed} | blockers={blockers} | warnings={warnings}")
+    print(f"        PPTX         | {pptx_p}")
+    print(f"        Audit JSON   | {json_p}")
+    print(f"        Audit HTML   | {html_p}")
+    print(f"        Lineage/QA   | {entries} entries | layout: {qa}")
+
+    # Run B: Broken workbook — prove strict refusal, then emit watermarked draft
+    broken_refused = False
+    broken_blocker_count = 0
+    with load_workbook_ingested(broken_xlsx, recalc_engine=recalc_engine) as wb:
+        locked = lock_manifest(propose_kpi_mapping(wb), wb.metadata.sha256)
+        broken_report = validate_workbook(wb, locked)
+        broken_blocker_count = broken_report.blocker_count
+        try:
+            compile_deck(
+                wb,
+                locked,
+                broken_report,
+                output_dir / "broken_blocked_should_not_exist.pptx",
+            )
+        except CompilationBlockedError:
+            broken_refused = True
+
+    if not broken_refused:
+        print("ERROR: broken workbook was unexpectedly allowed without override.", file=sys.stderr)
+        return 1
+
+    print(
+        f"[Run B] broken.xlsx  | refused={broken_refused} | "
+        f"blockers={broken_blocker_count} | warnings={broken_report.warning_count}"
+    )
+
+    override_dir = output_dir / "broken_override"
+    _, ov_blockers, ov_warnings, ov_pptx, ov_json, ov_html, ov_entries, ov_qa = _run_pipeline(
+        workbook_path=broken_xlsx,
+        output_dir=override_dir,
+        deck_filename="acme_q3_2026_draft_override.pptx",
+        recalc_engine=recalc_engine,
+        allow_blocked=True,
+        report_title="Acme Q3 2026 Draft (Blocked Override)",
+    )
+    print(
+        f"        Override     | watermarked draft | blockers={ov_blockers} | "
+        f"warnings={ov_warnings}"
+    )
+    print(f"        PPTX         | {ov_pptx}")
+    print(f"        Audit JSON   | {ov_json}")
+    print(f"        Audit HTML   | {ov_html}")
+    print(f"        Lineage/QA   | {ov_entries} entries | layout: {ov_qa}")
+    print("=" * 72)
+    return 0
+
+
+def _cmd_compile(
+    workbook_path: Path,
+    output_dir: Path,
+    deck_filename: str,
+    allow_blocked: bool,
+    recalc_engine: RecalcEngine,
+    report_title: str,
+) -> int:
+    try:
+        passed, blockers, warnings, pptx_p, json_p, html_p, entries, qa = _run_pipeline(
+            workbook_path=workbook_path,
+            output_dir=output_dir,
+            deck_filename=deck_filename,
+            recalc_engine=recalc_engine,
+            allow_blocked=allow_blocked,
+            report_title=report_title,
+        )
+    except OfficePilotError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Compiled: {pptx_p}")
+    print(f"Audit JSON: {json_p}")
+    print(f"Audit HTML: {html_p}")
+    print(
+        f"Validation: passed={passed} blockers={blockers} warnings={warnings} | "
+        f"Lineage: {entries} entries | Layout QA: {qa}"
+    )
+    return 0
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="officepilot",
+        description=(
+            "OfficePilot compiles Excel financial models (.xlsx) into editable PowerPoint decks "
+            "(.pptx) with cell-level provenance and accounting validation."
+        ),
+    )
+    sub = parser.add_subparsers(dest="command")
+
+    serve_p = sub.add_parser("serve", help="Run the FastMCP server over stdio (default).")
+    serve_p.add_argument(
+        "--allowed-root",
+        type=Path,
+        default=None,
+        help="Optional root directory sandboxing all workbook reads and artifact writes.",
+    )
+
+    demo_p = sub.add_parser("demo", help="Run the 10-second clean vs. broken showcase.")
+    demo_p.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("./officepilot_demo"),
+        help="Destination directory for demo PPTX and audit reports.",
+    )
+    demo_p.add_argument(
+        "--recalc-engine",
+        choices=_CLI_ENGINES,
+        default="xlcalculator",
+        help="Formula recalculation backend.",
+    )
+
+    comp_p = sub.add_parser("compile", help="Compile a single .xlsx workbook directly.")
+    comp_p.add_argument("workbook", type=Path, help="Path to input .xlsx workbook.")
+    comp_p.add_argument(
+        "--output-dir",
+        type=Path,
+        required=True,
+        help="Output directory for .pptx, _audit.json, and _audit.html.",
+    )
+    comp_p.add_argument(
+        "--deck-filename",
+        default="board_deck.pptx",
+        help="Output .pptx filename (default: board_deck.pptx).",
+    )
+    comp_p.add_argument(
+        "--title",
+        default="Q3 2026 Financial Review",
+        help="Cover slide report title.",
+    )
+    comp_p.add_argument(
+        "--allow-blocked",
+        action="store_true",
+        help="Emit a crimson-watermarked draft even when validation blockers exist.",
+    )
+    comp_p.add_argument(
+        "--recalc-engine",
+        choices=_CLI_ENGINES,
+        default="xlcalculator",
+        help="Formula recalculation backend.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    """CLI entrypoint; bare ``officepilot`` launches the stdio MCP server silently."""
+    raw_args = list(sys.argv[1:] if argv is None else argv)
+    # Keep backwards compatibility with Phase 3 bare invocation & `officepilot --allowed-root`.
+    if not raw_args or raw_args[0] == "--allowed-root":
+        raw_args = ["serve", *raw_args]
+
+    parser = _build_parser()
+    args = parser.parse_args(raw_args)
+
+    if args.command == "serve":
+        server = create_server(allowed_root=args.allowed_root)
+        server.run(transport="stdio")
+        return
+
+    if args.command == "demo":
+        raise SystemExit(_cmd_demo(args.output_dir, args.recalc_engine))
+
+    if args.command == "compile":
+        raise SystemExit(
+            _cmd_compile(
+                workbook_path=args.workbook,
+                output_dir=args.output_dir,
+                deck_filename=args.deck_filename,
+                allow_blocked=args.allow_blocked,
+                recalc_engine=args.recalc_engine,
+                report_title=args.title,
+            )
+        )
+
+    parser.print_help()
+    raise SystemExit(2)
