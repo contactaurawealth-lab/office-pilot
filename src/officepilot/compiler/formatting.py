@@ -5,11 +5,28 @@ from __future__ import annotations
 import math
 import re
 
-from officepilot.contracts.provenance import ScalarValue, UnitScale
+from officepilot.contracts.provenance import Currency, ScalarValue, Scale, UnitScale
 from officepilot.exceptions import CompilerError
+from officepilot.ingest.units import currency_and_scale_of
 
 _CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 MAX_SLIDE_TEXT_LENGTH = 500
+
+_SYM_BY_CURRENCY: dict[Currency, str] = {
+    Currency.USD: "$",
+    Currency.INR: "₹",
+    Currency.EUR: "€",
+    Currency.UNKNOWN: "",
+}
+
+_SUF_BY_SCALE: dict[Scale, str] = {
+    Scale.RAW: "",
+    Scale.THOUSANDS: "K",
+    Scale.LAKHS: " L",
+    Scale.MILLIONS: "M",
+    Scale.CRORES: " Cr",
+    Scale.UNKNOWN: "",
+}
 
 
 def sanitize_slide_text(text: str, *, max_length: int = MAX_SLIDE_TEXT_LENGTH) -> str:
@@ -54,25 +71,6 @@ def format_financial_value(
     is_neg = num < 0
     abs_num = abs(num)
 
-    # Normalize tiny negative floating residue that rounds to zero.
-    if unit_scale == UnitScale.USD_MILLIONS:
-        rounded = round(abs_num, 1)
-        if rounded == 0.0:
-            return "$0.0M"
-        return _neg_paren(f"${rounded:,.1f}M", is_neg)
-
-    if unit_scale == UnitScale.USD_THOUSANDS:
-        rounded = round(abs_num, 1)
-        if rounded == 0.0:
-            return "$0.0K"
-        return _neg_paren(f"${rounded:,.1f}K", is_neg)
-
-    if unit_scale == UnitScale.USD_RAW:
-        rounded = round(abs_num, 2)
-        if rounded == 0.0:
-            return "$0.00"
-        return _neg_paren(f"${rounded:,.2f}", is_neg)
-
     if unit_scale == UnitScale.PERCENT:
         pct = round(abs_num * 100.0, 1)
         if pct == 0.0:
@@ -89,7 +87,17 @@ def format_financial_value(
         rounded_int = round(num)
         return f"{rounded_int:,}"
 
-    # UNKNOWN fallback: compact numeric with accounting parens for negatives.
+    cur, scale = currency_and_scale_of(unit_scale)
+    if cur != Currency.UNKNOWN:
+        sym = _SYM_BY_CURRENCY[cur]
+        suf = _SUF_BY_SCALE[scale]
+        digits = 2 if scale == Scale.RAW else 1
+        rounded = round(abs_num, digits)
+        if rounded == 0.0:
+            return f"{sym}{0.0:.{digits}f}{suf}"
+        return _neg_paren(f"{sym}{rounded:,.{digits}f}{suf}", is_neg)
+
+    # UNKNOWN fallback: compact numeric with accounting parens for negatives (no currency symbol).
     rounded = round(abs_num, 2)
     if rounded == 0.0:
         return "0.00"

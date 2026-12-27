@@ -14,11 +14,12 @@ from pptx.util import Inches
 from officepilot import __version__
 from officepilot.compiler.layout_check import LayoutIssue, audit_presentation_layout
 from officepilot.compiler.slides import (
+    build_kpi_slides,
+    build_lineage_audit_slides,
     build_slide_1_cover,
-    build_slide_2_kpis,
     build_slide_3_revenue_profitability,
-    build_slide_4_statements_cashflow,
-    build_slide_5_lineage_audit,
+    build_statement_cashflow_slides,
+    stamp_page_numbers,
 )
 from officepilot.compiler.theme import SLIDE_HEIGHT_IN, SLIDE_WIDTH_IN
 from officepilot.contracts.audit import AuditManifest, SlideLineageEntry
@@ -37,8 +38,9 @@ from officepilot.ingest.workbook import IngestedWorkbook
 class CompileOptions:
     """Configuration controlling validation gates, sandboxing, and deck metadata."""
 
-    report_title: str = "Q3 2026 Financial Review"
+    report_title: str | None = None
     allow_blocked: bool = False
+    override_reason: str | None = None
     strict_layout: bool = True
     allowed_output_root: Path | None = None
 
@@ -50,6 +52,7 @@ class CompileResult:
     output_path: Path
     audit_manifest: AuditManifest
     layout_issues: list[LayoutIssue] = field(default_factory=list)
+    slide_count: int = 0
 
 
 def _validate_output_path(output_path: Path, allowed_root: Path | None) -> Path:
@@ -70,6 +73,14 @@ def _validate_output_path(output_path: Path, allowed_root: Path | None) -> Path:
     return resolved
 
 
+def _derive_default_title(manifest: KpiMappingManifest) -> str:
+    if manifest.report_title and manifest.report_title.strip():
+        return manifest.report_title.strip()
+    if manifest.kpis and manifest.kpis[0].period_label.strip():
+        return f"{manifest.kpis[0].period_label.strip()} Financial Review"
+    return "Financial Review"
+
+
 def compile_deck(
     workbook: IngestedWorkbook,
     manifest: KpiMappingManifest,
@@ -77,11 +88,18 @@ def compile_deck(
     output_path: Path,
     options: CompileOptions | None = None,
 ) -> CompileResult:
-    """Compile a validated Excel model into an editable 5-slide .pptx deck atomically."""
+    """Compile a validated Excel model into an editable .pptx deck atomically."""
     opts = options or CompileOptions()
     resolved_out = _validate_output_path(output_path, opts.allowed_output_root)
+    report_title = (opts.report_title or "").strip() or _derive_default_title(manifest)
 
-    # Gate 1: Locked manifest & matching SHA-256 across all inputs
+    # Gate 1: Confirmed & locked manifest with matching SHA-256 across all inputs
+    if manifest.guessed_fields and not manifest.confirmed:
+        raise CompilerError(
+            f"KPI mapping contains unconfirmed guessed field(s): "
+            f"{', '.join(manifest.guessed_fields)}. Confirm mapping before compiling.",
+            workbook=workbook.metadata.file_name,
+        )
     if not manifest.locked:
         raise CompilerError(
             "KPI mapping manifest must be locked (locked=True) before compiling.",
@@ -99,6 +117,7 @@ def compile_deck(
         )
 
     # Gate 2: Refuse blocked workbooks unless allow_blocked=True explicitly requested
+    override_applied = not validation_report.passed and opts.allow_blocked
     if not validation_report.passed and not opts.allow_blocked:
         blockers = [
             f"{c.check_id} ({', '.join(c.affected_cells) or 'workbook'})"
@@ -112,6 +131,12 @@ def compile_deck(
             workbook=workbook.metadata.file_name,
         )
 
+    override_reason: str | None = None
+    if override_applied:
+        override_reason = (opts.override_reason or "").strip() or (
+            "Explicit allow_blocked=True override requested without custom reason."
+        )
+
     generated_at = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     prs = Presentation()
     prs.slide_width = Inches(SLIDE_WIDTH_IN)
@@ -122,11 +147,12 @@ def compile_deck(
         prs,
         workbook,
         validation_report,
-        report_title=opts.report_title,
+        report_title=report_title,
         generated_at_utc=generated_at,
         allow_blocked=opts.allow_blocked,
+        override_reason=override_reason,
     )
-    build_slide_2_kpis(
+    build_kpi_slides(
         prs,
         workbook,
         manifest,
@@ -137,18 +163,12 @@ def compile_deck(
     build_slide_3_revenue_profitability(
         prs,
         workbook,
+        manifest,
         validation_report,
         entries,
         allow_blocked=opts.allow_blocked,
     )
-    build_slide_4_statements_cashflow(
-        prs,
-        workbook,
-        validation_report,
-        entries,
-        allow_blocked=opts.allow_blocked,
-    )
-    build_slide_5_lineage_audit(
+    build_statement_cashflow_slides(
         prs,
         workbook,
         manifest,
@@ -156,6 +176,16 @@ def compile_deck(
         entries,
         allow_blocked=opts.allow_blocked,
     )
+    build_lineage_audit_slides(
+        prs,
+        workbook,
+        manifest,
+        validation_report,
+        entries,
+        allow_blocked=opts.allow_blocked,
+    )
+    stamp_page_numbers(prs)
+    expected_slides = len(prs.slides)
 
     layout_issues = audit_presentation_layout(prs)
     layout_blockers = [issue for issue in layout_issues if issue.severity == "BLOCKER"]
@@ -176,11 +206,11 @@ def compile_deck(
     tmp_path = Path(tmp_name)
     try:
         prs.save(str(tmp_path))
-        # Verify the written OOXML archive re-opens cleanly before replacing destination.
         reopened = Presentation(str(tmp_path))
-        if len(reopened.slides) != 5:
+        if len(reopened.slides) != expected_slides:
             raise CompilerError(
-                f"Expected 5 slides after save verification, found {len(reopened.slides)}.",
+                f"Expected {expected_slides} slides after save verification, found "
+                f"{len(reopened.slides)}.",
                 workbook=workbook.metadata.file_name,
             )
         os.replace(tmp_path, resolved_out)
@@ -194,6 +224,9 @@ def compile_deck(
         workbook_name=workbook.metadata.file_name,
         workbook_sha256=workbook.metadata.sha256,
         output_pptx_name=resolved_out.name,
+        report_title=report_title,
+        override_applied=override_applied,
+        override_reason=override_reason,
         validation_report=validation_report,
         entries=entries,
     )
@@ -201,4 +234,5 @@ def compile_deck(
         output_path=resolved_out,
         audit_manifest=audit_manifest,
         layout_issues=layout_issues,
+        slide_count=expected_slides,
     )

@@ -18,11 +18,12 @@ def build_scorecard_headline(
     revenue_m: float | None,
     yoy_growth: float | None,
     ebitda_margin: float | None,
+    revenue_unit: UnitScale = UnitScale.UNKNOWN,
 ) -> str:
     """Build a crisp executive action headline strictly from extracted figures."""
     parts: list[str] = []
     if revenue_m is not None:
-        rev_str = format_financial_value(revenue_m, UnitScale.USD_MILLIONS)
+        rev_str = format_financial_value(revenue_m, revenue_unit)
         if yoy_growth is not None:
             parts.append(
                 f"{period_label} revenue reached {rev_str} "
@@ -44,14 +45,15 @@ def build_profitability_takeaways(
     gross_margins: Sequence[float],
     ebitda_margins: Sequence[float],
     revenues: Sequence[float],
+    revenue_unit: UnitScale = UnitScale.UNKNOWN,
 ) -> list[str]:
     """Generate two concise period-delta bullets using exact workbook numbers."""
     bullets: list[str] = []
     if len(periods) >= 2 and len(revenues) == len(periods) and revenues[0] != 0:
         rev_delta = (revenues[-1] - revenues[0]) / abs(revenues[0])
         bullets.append(
-            f"Revenue moved from {format_financial_value(revenues[0], UnitScale.USD_MILLIONS)} "
-            f"({periods[0]}) to {format_financial_value(revenues[-1], UnitScale.USD_MILLIONS)} "
+            f"Revenue moved from {format_financial_value(revenues[0], revenue_unit)} "
+            f"({periods[0]}) to {format_financial_value(revenues[-1], revenue_unit)} "
             f"({periods[-1]}), {format_signed_percent(rev_delta)}."
         )
     if (
