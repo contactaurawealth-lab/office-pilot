@@ -1,4 +1,4 @@
-"""Deterministic financial integrity validator producing ValidationReport."""
+"""Deterministic, fail-closed financial integrity validator producing ValidationReport."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import re
 from collections import Counter
 
 from officepilot.contracts.mapping import KpiMappingManifest, UnitScale
-from officepilot.contracts.provenance import ScalarValue, ValueOrigin
+from officepilot.contracts.provenance import Currency, ScalarValue, Scale, ValueOrigin
 from officepilot.contracts.validation import (
     CheckCategory,
     CheckSeverity,
@@ -15,18 +15,48 @@ from officepilot.contracts.validation import (
     ValidationReport,
 )
 from officepilot.ingest.cell_ref import col_index_to_letter
-from officepilot.ingest.periods import find_sheet_periods
+from officepilot.ingest.periods import (
+    ParsedPeriod,
+    SheetPeriodHeader,
+    find_sheet_periods,
+)
 from officepilot.ingest.recalc import EXCEL_ERROR_TOKENS
 from officepilot.ingest.sheet_roles import (
+    ROW_LABEL_ALIASES,
     StatementSheetResolution,
     find_row_by_role,
     resolve_statement_sheets,
+)
+from officepilot.ingest.units import (
+    currency_and_scale_of,
+    detect_sheet_unit,
+    detect_workbook_unit,
+    format_unit_label,
 )
 from officepilot.ingest.workbook import IngestedWorkbook
 
 STATEMENT_SHEETS = ("KPI_Summary", "IS", "BS", "CF")
 ACCOUNTING_TOLERANCE = 0.01
-_THOUSANDS_HEADER_RE = re.compile(r"(?:\$\s*k\b|\bin\s+thousands\b|\busd\s+thousands\b)", re.I)
+_SIMPLE_LINK_RE = re.compile(
+    r"^\s*=\s*(?:'([^']+)'|([A-Za-z0-9_]+))!\$?([A-Za-z]+)\$?(\d+)\s*$"
+)
+_SHEET_REF_RE = re.compile(r"(?:'([^']+)'|([A-Za-z0-9_]+))!\$?[A-Za-z]+\$?\d+")
+_SUMMARY_ROLE_KEYS: tuple[tuple[str, str], ...] = (
+    ("revenue", "income_statement"),
+    ("gross_profit", "income_statement"),
+    ("ebitda", "income_statement"),
+    ("net_income", "income_statement"),
+    ("gross_margin", "income_statement"),
+    ("ebitda_margin", "income_statement"),
+    ("total_assets", "balance_sheet"),
+    ("total_liabilities", "balance_sheet"),
+    ("total_equity", "balance_sheet"),
+    ("cash", "balance_sheet"),
+    ("cfo", "cash_flow"),
+    ("capex", "cash_flow"),
+    ("fcf", "cash_flow"),
+    ("ending_cash", "cash_flow"),
+)
 
 
 def _is_numeric(value: ScalarValue) -> bool:
@@ -45,13 +75,32 @@ def _effective_numeric(ingested: IngestedWorkbook, sheet: str, cell: str) -> flo
     return None
 
 
-def _find_period_columns(ingested: IngestedWorkbook, sheet: str) -> list[tuple[int, str]]:
+def _get_sheet_periods(
+    ingested: IngestedWorkbook,
+    sheet: str,
+    manifest: KpiMappingManifest | None,
+) -> SheetPeriodHeader | None:
     if sheet not in ingested.formula_wb.sheetnames:
+        return None
+    explicit_row = manifest.period_header_rows.get(sheet) if manifest else None
+    return find_sheet_periods(ingested.formula_wb[sheet], explicit_header_row=explicit_row)
+
+
+def _check_mapping_confirmation(manifest: KpiMappingManifest | None) -> list[ValidationCheck]:
+    if manifest is None or not manifest.guessed_fields or manifest.confirmed:
         return []
-    header = find_sheet_periods(ingested.formula_wb[sheet])
-    if header is None:
-        return []
-    return [(col, p.display_label) for col, p in header.columns]
+    return [
+        ValidationCheck(
+            check_id="mapping_unconfirmed",
+            category=CheckCategory.MAPPING_COMPLETENESS,
+            severity=CheckSeverity.BLOCKER,
+            message=(
+                f"Mapping contains unconfirmed guessed field(s): "
+                f"{', '.join(manifest.guessed_fields)}. Review and confirm the mapping before "
+                "relying on validation results."
+            ),
+        )
+    ]
 
 
 def _check_statement_sheet_presence(
@@ -175,12 +224,15 @@ def _to_check_value(value: ScalarValue) -> float | str | None:
 
 def _normalize_formula_pattern(formula: str, col_letter: str) -> str:
     """Replace the cell's own column references with {C} to compare horizontal row formulas."""
-    # Only replace column letters matching this cell's own column token (not sheet names).
     pattern = re.compile(rf"(?<![A-Za-z0-9_])\$?{re.escape(col_letter)}(?=\$?\d+)", re.IGNORECASE)
     return pattern.sub("{C}", formula.upper().replace(" ", ""))
 
 
-def _check_cache_freshness(ingested: IngestedWorkbook) -> list[ValidationCheck]:
+def _check_cache_freshness(
+    ingested: IngestedWorkbook,
+    *,
+    allow_unverified_formulas: bool,
+) -> list[ValidationCheck]:
     checks: list[ValidationCheck] = []
     mismatches: list[ValidationCheck] = []
     unverified_cells: list[str] = []
@@ -210,14 +262,18 @@ def _check_cache_freshness(ingested: IngestedWorkbook) -> list[ValidationCheck]:
 
     checks.extend(mismatches)
     if unverified_cells:
+        severity = (
+            CheckSeverity.WARNING if allow_unverified_formulas else CheckSeverity.BLOCKER
+        )
         checks.append(
             ValidationCheck(
                 check_id="cache_unverified_formulas",
                 category=CheckCategory.CACHE_FRESHNESS,
-                severity=CheckSeverity.WARNING,
+                severity=severity,
                 message=(
                     f"{len(unverified_cells)} formula cell(s) could not be independently "
-                    f"recalculated and remain CACHED_UNVERIFIED: {', '.join(unverified_cells[:10])}"
+                    f"recalculated and remain CACHED_UNVERIFIED: "
+                    f"{', '.join(unverified_cells[:10])}"
                 ),
                 affected_cells=unverified_cells,
             )
@@ -235,16 +291,25 @@ def _check_cache_freshness(ingested: IngestedWorkbook) -> list[ValidationCheck]:
 
 
 def _check_formula_row_integrity(
-    ingested: IngestedWorkbook, resolution: StatementSheetResolution
+    ingested: IngestedWorkbook,
+    resolution: StatementSheetResolution,
+    manifest: KpiMappingManifest | None,
 ) -> list[ValidationCheck]:
     overrides: list[ValidationCheck] = []
+    short_sheets: list[str] = []
+
     for role in ("income_statement", "balance_sheet", "cash_flow"):
         sheet = resolution.sheets.get(role)
         if not sheet:
             continue
-        periods = _find_period_columns(ingested, sheet)
-        if len(periods) < 3:
+        hdr = _get_sheet_periods(ingested, sheet, manifest)
+        if hdr is None or len(hdr.columns) < 2:
+            short_sheets.append(sheet)
             continue
+        periods = hdr.columns
+        if len(periods) < 3:
+            short_sheets.append(f"{sheet} ({len(periods)} periods)")
+
         ws = ingested.formula_wb[sheet]
         for row_idx in range(1, ws.max_row + 1):
             formula_cols: list[str] = []
@@ -262,7 +327,8 @@ def _check_formula_row_integrity(
                 elif isinstance(val, (int, float)) and not isinstance(val, bool):
                     hardcoded_cols.append((coord, float(val)))
             row_label = ws.cell(row=row_idx, column=1).value or f"Row {row_idx}"
-            if len(formula_cols) >= 2 and hardcoded_cols:
+            # Check formula-vs-hardcoded overrides whenever >=2 period columns exist.
+            if formula_cols and hardcoded_cols and (len(formula_cols) >= 2 or len(periods) == 2):
                 for coord, num in hardcoded_cols:
                     overrides.append(
                         ValidationCheck(
@@ -299,6 +365,19 @@ def _check_formula_row_integrity(
                                 )
                             )
 
+    if short_sheets:
+        overrides.append(
+            ValidationCheck(
+                check_id="formula_peer_pattern_skipped_short_history",
+                category=CheckCategory.FORMULA_INTEGRITY,
+                severity=CheckSeverity.WARNING,
+                message=(
+                    "Peer-pattern drift check requires >= 3 period columns; skipped for: "
+                    f"{', '.join(short_sheets)}."
+                ),
+            )
+        )
+
     if overrides:
         return overrides
     return [
@@ -312,32 +391,45 @@ def _check_formula_row_integrity(
 
 
 def _check_balance_sheet_tieout(
-    ingested: IngestedWorkbook, resolution: StatementSheetResolution
+    ingested: IngestedWorkbook,
+    resolution: StatementSheetResolution,
+    manifest: KpiMappingManifest | None,
 ) -> list[ValidationCheck]:
     bs_sheet = resolution.sheets.get("balance_sheet")
     if bs_sheet is None:
         return []
     ws = ingested.formula_wb[bs_sheet]
-    periods = _find_period_columns(ingested, bs_sheet)
-    assets_row = find_row_by_role(ws, "total_assets")
-    liab_row = find_row_by_role(ws, "total_liabilities")
-    equity_row = find_row_by_role(ws, "total_equity")
-    if not periods or assets_row is None or liab_row is None or equity_row is None:
+    hdr = _get_sheet_periods(ingested, bs_sheet, manifest)
+    explicit_labels = manifest.row_labels if manifest else None
+    assets_row = find_row_by_role(ws, "total_assets", explicit_labels=explicit_labels)
+    liab_row = find_row_by_role(ws, "total_liabilities", explicit_labels=explicit_labels)
+    equity_row = find_row_by_role(ws, "total_equity", explicit_labels=explicit_labels)
+    if hdr is None or assets_row is None or liab_row is None or equity_row is None:
+        missing_parts: list[str] = []
+        if hdr is None:
+            missing_parts.append("period headers")
+        if assets_row is None:
+            missing_parts.append("Total Assets")
+        if liab_row is None:
+            missing_parts.append("Total Liabilities")
+        if equity_row is None:
+            missing_parts.append("Total Equity")
         return [
             ValidationCheck(
                 check_id="bs_tieout_structure_missing",
                 category=CheckCategory.ACCOUNTING_TIEOUT,
                 severity=CheckSeverity.BLOCKER,
                 message=(
-                    f"Could not locate Total Assets, Total Liabilities, and Total Equity rows "
-                    f"on {bs_sheet!r} for tie-out verification."
+                    f"Balance Sheet tie-out cannot run on {bs_sheet!r}; missing: "
+                    f"{', '.join(missing_parts)}."
                 ),
             )
         ]
 
     checks: list[ValidationCheck] = []
-    for col_idx, period in periods:
+    for col_idx, parsed_period in hdr.columns:
         col = col_index_to_letter(col_idx)
+        period = parsed_period.display_label
         assets = _effective_numeric(ingested, bs_sheet, f"{col}{assets_row}")
         liab = _effective_numeric(ingested, bs_sheet, f"{col}{liab_row}")
         equity = _effective_numeric(ingested, bs_sheet, f"{col}{equity_row}")
@@ -393,36 +485,105 @@ def _check_balance_sheet_tieout(
     return checks
 
 
+def _check_cross_statement_period_alignment(
+    ingested: IngestedWorkbook,
+    resolution: StatementSheetResolution,
+    manifest: KpiMappingManifest | None,
+) -> list[ValidationCheck]:
+    role_keys: dict[str, set[str]] = {}
+    role_labels: dict[str, dict[str, str]] = {}
+    for role in ("income_statement", "balance_sheet", "cash_flow"):
+        sheet = resolution.sheets.get(role)
+        if not sheet:
+            continue
+        hdr = _get_sheet_periods(ingested, sheet, manifest)
+        if hdr is None:
+            continue
+        role_keys[role] = {p.canonical_key for _, p in hdr.columns}
+        role_labels[role] = {p.canonical_key: p.display_label for _, p in hdr.columns}
+
+    if len(role_keys) < 2:
+        return []
+
+    union_keys = set().union(*role_keys.values())
+    all_labels: dict[str, str] = {}
+    for mapping in role_labels.values():
+        all_labels.update(mapping)
+
+    mismatches: list[ValidationCheck] = []
+    for role, keys in sorted(role_keys.items()):
+        missing = sorted(union_keys - keys)
+        if missing:
+            missing_names = [all_labels[k] for k in missing]
+            mismatches.append(
+                ValidationCheck(
+                    check_id=f"period_alignment_mismatch_{role}",
+                    category=CheckCategory.ACCOUNTING_TIEOUT,
+                    severity=CheckSeverity.BLOCKER,
+                    message=(
+                        f"Period mismatch on {resolution.sheets[role]!r} ({role}): missing "
+                        f"period(s) {', '.join(missing_names)} present on peer statements."
+                    ),
+                )
+            )
+    return mismatches
+
+
 def _check_cf_to_bs_cash_tieout(
-    ingested: IngestedWorkbook, resolution: StatementSheetResolution
+    ingested: IngestedWorkbook,
+    resolution: StatementSheetResolution,
+    manifest: KpiMappingManifest | None,
 ) -> list[ValidationCheck]:
     cf_sheet = resolution.sheets.get("cash_flow")
     bs_sheet = resolution.sheets.get("balance_sheet")
     if cf_sheet is None or bs_sheet is None:
         return []
-    cf_periods = _find_period_columns(ingested, cf_sheet)
-    bs_periods = {label: col_idx for col_idx, label in _find_period_columns(ingested, bs_sheet)}
-    cf_end_row = find_row_by_role(ingested.formula_wb[cf_sheet], "ending_cash")
-    bs_cash_row = find_row_by_role(ingested.formula_wb[bs_sheet], "cash")
-    if not cf_periods or not bs_periods or cf_end_row is None or bs_cash_row is None:
+    cf_hdr = _get_sheet_periods(ingested, cf_sheet, manifest)
+    bs_hdr = _get_sheet_periods(ingested, bs_sheet, manifest)
+    explicit_labels = manifest.row_labels if manifest else None
+    cf_end_row = find_row_by_role(
+        ingested.formula_wb[cf_sheet], "ending_cash", explicit_labels=explicit_labels
+    )
+    bs_cash_row = find_row_by_role(
+        ingested.formula_wb[bs_sheet], "cash", explicit_labels=explicit_labels
+    )
+    if cf_hdr is None or bs_hdr is None or cf_end_row is None or bs_cash_row is None:
         return [
             ValidationCheck(
                 check_id="cf_bs_cash_structure_missing",
                 category=CheckCategory.ACCOUNTING_TIEOUT,
                 severity=CheckSeverity.BLOCKER,
                 message=(
-                    f"Could not locate {cf_sheet!r} Ending Cash and {bs_sheet!r} Cash rows "
-                    "for tie-out."
+                    f"CF-to-BS cash tie-out cannot run: missing period headers or "
+                    f"Ending Cash ({cf_sheet!r}) / Cash ({bs_sheet!r}) row."
                 ),
             )
         ]
 
+    bs_by_key = bs_hdr.by_canonical_key
     checks: list[ValidationCheck] = []
-    for cf_col_idx, period in cf_periods:
-        if period not in bs_periods:
+    matched_count = 0
+    for cf_col_idx, cf_period in cf_hdr.columns:
+        key = cf_period.canonical_key
+        period = cf_period.display_label
+        if key not in bs_by_key:
+            checks.append(
+                ValidationCheck(
+                    check_id=f"cf_bs_cash_unmatched_period_{cf_col_idx}",
+                    category=CheckCategory.ACCOUNTING_TIEOUT,
+                    severity=CheckSeverity.BLOCKER,
+                    message=(
+                        f"CF-to-BS cash tie-out cannot run for {period}: period missing on "
+                        f"{bs_sheet!r}."
+                    ),
+                    affected_cells=[f"{cf_sheet}!{col_index_to_letter(cf_col_idx)}{cf_end_row}"],
+                )
+            )
             continue
+        matched_count += 1
+        bs_col_idx, _ = bs_by_key[key]
         cf_col = col_index_to_letter(cf_col_idx)
-        bs_col = col_index_to_letter(bs_periods[period])
+        bs_col = col_index_to_letter(bs_col_idx)
         cf_end = _effective_numeric(ingested, cf_sheet, f"{cf_col}{cf_end_row}")
         bs_cash = _effective_numeric(ingested, bs_sheet, f"{bs_col}{bs_cash_row}")
         affected = [f"{cf_sheet}!{cf_col}{cf_end_row}", f"{bs_sheet}!{bs_col}{bs_cash_row}"]
@@ -469,21 +630,247 @@ def _check_cf_to_bs_cash_tieout(
                     actual_value=round(cf_end, 6),
                 )
             )
+
+    if matched_count == 0:
+        checks.append(
+            ValidationCheck(
+                check_id="cf_bs_cash_no_overlapping_periods",
+                category=CheckCategory.ACCOUNTING_TIEOUT,
+                severity=CheckSeverity.BLOCKER,
+                message=(
+                    f"CF-to-BS cash tie-out cannot run: zero overlapping periods between "
+                    f"{cf_sheet!r} and {bs_sheet!r}."
+                ),
+            )
+        )
     return checks
 
 
-def _sheet_declares_thousands(ingested: IngestedWorkbook, sheet: str) -> bool:
-    ws = ingested.formula_wb[sheet]
-    for row_idx in range(1, min(ws.max_row, 5) + 1):
-        for col_idx in range(1, min(ws.max_column, 6) + 1):
-            val = ws.cell(row=row_idx, column=col_idx).value
-            if isinstance(val, str) and _THOUSANDS_HEADER_RE.search(val):
-                return True
-    return False
+def _match_statement_row_key(label: str) -> tuple[str, str] | None:
+    low = re.sub(r"\s+", " ", label.strip().lower()).replace("\u2019", "'")
+    for row_key, stmt_role in _SUMMARY_ROLE_KEYS:
+        aliases = {a.lower() for a in ROW_LABEL_ALIASES.get(row_key, ())}
+        if low in aliases:
+            return row_key, stmt_role
+    return None
+
+
+def _check_kpi_summary_reconciliation(
+    ingested: IngestedWorkbook,
+    resolution: StatementSheetResolution,
+    manifest: KpiMappingManifest | None,
+) -> list[ValidationCheck]:
+    """Reconcile every KPI_Summary metric against primary statement lines per period."""
+    summary_sheet = resolution.sheets.get("kpi_summary")
+    if not summary_sheet or summary_sheet not in ingested.formula_wb.sheetnames:
+        return []
+
+    ws_sum = ingested.formula_wb[summary_sheet]
+    hdr_sum = _get_sheet_periods(ingested, summary_sheet, manifest)
+    start_row = (hdr_sum.header_row + 1) if hdr_sum else 5
+    period_cols: list[tuple[int, ParsedPeriod | None]] = (
+        [(col, p) for col, p in hdr_sum.columns] if hdr_sum else [(2, None)]
+    )
+
+    statement_sheets = {
+        resolution.sheets[r]
+        for r in ("income_statement", "balance_sheet", "cash_flow")
+        if r in resolution.sheets
+    }
+    explicit_labels = manifest.row_labels if manifest else None
+    checks: list[ValidationCheck] = []
+
+    for row_idx in range(start_row, ws_sum.max_row + 1):
+        label_raw = ws_sum.cell(row=row_idx, column=1).value
+        if not isinstance(label_raw, str) or not label_raw.strip():
+            continue
+        label = label_raw.strip()
+        if "external" in label.lower():
+            continue
+
+        for col_idx, parsed_period in period_cols:
+            col = col_index_to_letter(col_idx)
+            coord = f"{col}{row_idx}"
+            ref = f"{summary_sheet}!{coord}"
+            prov = ingested.get_cell_provenance(summary_sheet, coord)
+            if prov.origin == ValueOrigin.EMPTY:
+                continue
+            if prov.origin in (ValueOrigin.ERROR_CELL, ValueOrigin.EXTERNAL_LINK):
+                continue
+
+            sum_val = _effective_numeric(ingested, summary_sheet, coord)
+            if sum_val is None:
+                continue
+
+            # Path A: Label matches a canonical primary statement line -> compare value!
+            match_info = _match_statement_row_key(label)
+            if match_info is not None:
+                row_key, stmt_role = match_info
+                stmt_sheet = resolution.sheets.get(stmt_role)
+                if stmt_sheet and stmt_sheet in ingested.formula_wb.sheetnames:
+                    ws_stmt = ingested.formula_wb[stmt_sheet]
+                    stmt_row = find_row_by_role(ws_stmt, row_key, explicit_labels=explicit_labels)
+                    stmt_hdr = _get_sheet_periods(ingested, stmt_sheet, manifest)
+                    if stmt_row is not None and stmt_hdr is not None:
+                        target_col_info = (
+                            stmt_hdr.by_canonical_key.get(parsed_period.canonical_key)
+                            if parsed_period is not None
+                            else stmt_hdr.latest
+                        )
+                        if target_col_info is None:
+                            checks.append(
+                                ValidationCheck(
+                                    check_id=f"kpi_reconcile_period_missing_{coord}",
+                                    category=CheckCategory.ACCOUNTING_TIEOUT,
+                                    severity=CheckSeverity.BLOCKER,
+                                    message=(
+                                        f"Summary KPI {label!r} at {ref} has no matching period "
+                                        f"({parsed_period.display_label if parsed_period else '?'})"
+                                        f" on {stmt_sheet!r}."
+                                    ),
+                                    affected_cells=[ref],
+                                )
+                            )
+                            continue
+                        stmt_col = col_index_to_letter(target_col_info[0])
+                        stmt_ref = f"{stmt_sheet}!{stmt_col}{stmt_row}"
+                        stmt_val = _effective_numeric(ingested, stmt_sheet, f"{stmt_col}{stmt_row}")
+                        if stmt_val is None:
+                            checks.append(
+                                ValidationCheck(
+                                    check_id=f"kpi_reconcile_source_missing_{coord}",
+                                    category=CheckCategory.ACCOUNTING_TIEOUT,
+                                    severity=CheckSeverity.BLOCKER,
+                                    message=(
+                                        f"Summary KPI {label!r} at {ref} cannot reconcile: "
+                                        f"source {stmt_ref} is missing or non-numeric."
+                                    ),
+                                    affected_cells=[ref, stmt_ref],
+                                )
+                            )
+                            continue
+                        diff = round(sum_val - stmt_val, 6)
+                        tol = 1e-4 if row_key.endswith("margin") else ACCOUNTING_TOLERANCE
+                        if abs(diff) > tol:
+                            checks.append(
+                                ValidationCheck(
+                                    check_id=f"kpi_reconcile_mismatch_{coord}",
+                                    category=CheckCategory.ACCOUNTING_TIEOUT,
+                                    severity=CheckSeverity.BLOCKER,
+                                    message=(
+                                        f"Summary KPI {label!r} mismatch: {ref}={sum_val:.4f} != "
+                                        f"{stmt_ref}={stmt_val:.4f} (delta {diff:+.4f})."
+                                    ),
+                                    affected_cells=[ref, stmt_ref],
+                                    expected_value=round(stmt_val, 6),
+                                    actual_value=round(sum_val, 6),
+                                )
+                            )
+                        else:
+                            checks.append(
+                                ValidationCheck(
+                                    check_id=f"kpi_reconcile_pass_{coord}",
+                                    category=CheckCategory.ACCOUNTING_TIEOUT,
+                                    severity=CheckSeverity.PASS,
+                                    message=(
+                                        f"Summary KPI {label!r} at {ref} reconciles to "
+                                        f"{stmt_ref} (delta {diff:+.4f})."
+                                    ),
+                                    affected_cells=[ref, stmt_ref],
+                                    expected_value=round(stmt_val, 6),
+                                    actual_value=round(sum_val, 6),
+                                )
+                            )
+                        continue
+
+            # Path B: Formula linking strictly to resolved primary statement sheets.
+            raw_f = prov.raw_formula
+            if raw_f:
+                refs = [m.group(1) or m.group(2) for m in _SHEET_REF_RE.finditer(raw_f)]
+                if refs and all(r in statement_sheets for r in refs):
+                    checks.append(
+                        ValidationCheck(
+                            check_id=f"kpi_reconcile_formula_pass_{coord}",
+                            category=CheckCategory.ACCOUNTING_TIEOUT,
+                            severity=CheckSeverity.PASS,
+                            message=(
+                                f"Summary KPI {label!r} at {ref} links directly to primary "
+                                f"statement(s): {', '.join(sorted(set(refs)))}."
+                            ),
+                            affected_cells=[ref],
+                        )
+                    )
+                    continue
+
+            # Path C: Neither matches statement line nor links to primary statements -> BLOCK!
+            checks.append(
+                ValidationCheck(
+                    check_id=f"kpi_untraceable_{coord}",
+                    category=CheckCategory.ACCOUNTING_TIEOUT,
+                    severity=CheckSeverity.BLOCKER,
+                    message=(
+                        f"Summary KPI {label!r} at {ref} cannot be traced or reconciled to any "
+                        "primary statement (IS/BS/CF)."
+                    ),
+                    affected_cells=[ref],
+                    actual_value=round(sum_val, 6),
+                )
+            )
+    return checks
+
+
+def _check_currency_and_scale(
+    ingested: IngestedWorkbook,
+    resolution: StatementSheetResolution,
+    manifest: KpiMappingManifest | None,
+) -> list[ValidationCheck]:
+    stmt_sheets = [
+        ingested.formula_wb[s]
+        for s in resolution.sheets.values()
+        if s in ingested.formula_wb.sheetnames
+    ]
+    det = detect_workbook_unit(
+        stmt_sheets,
+        explicit_currency=manifest.currency if manifest else None,
+        explicit_scale=manifest.scale if manifest else None,
+    )
+    if det.ambiguous:
+        return [
+            ValidationCheck(
+                check_id="unit_scale_ambiguous",
+                category=CheckCategory.UNIT_CONSISTENCY,
+                severity=CheckSeverity.BLOCKER,
+                message=(
+                    f"Conflicting or ambiguous currency/scale detected ({'; '.join(det.evidence)})."
+                    " Set explicit currency and scale in the mapping manifest."
+                ),
+            )
+        ]
+    if manifest is not None and not det.is_explicit:
+        # Only block missing currency/scale when manifest has non-ratio/percent/count KPIs.
+        has_money = any(
+            k.expected_unit not in (UnitScale.PERCENT, UnitScale.RATIO, UnitScale.COUNT)
+            for k in manifest.kpis
+        )
+        if has_money:
+            return [
+                ValidationCheck(
+                    check_id="unit_scale_unspecified",
+                    category=CheckCategory.UNIT_CONSISTENCY,
+                    severity=CheckSeverity.BLOCKER,
+                    message=(
+                        "Currency and scale could not be determined unambiguously (never assuming "
+                        "USD millions). Declare currency (USD/INR/EUR) and scale "
+                        "(RAW/THOUSANDS/LAKHS/MILLIONS/CRORES) explicitly."
+                    ),
+                )
+            ]
+    return []
 
 
 def _check_mapping_and_units(
-    ingested: IngestedWorkbook, manifest: KpiMappingManifest | None
+    ingested: IngestedWorkbook,
+    manifest: KpiMappingManifest | None,
 ) -> list[ValidationCheck]:
     if manifest is None:
         return []
@@ -535,7 +922,7 @@ def _check_mapping_and_units(
             continue
 
         if prov.origin == ValueOrigin.ERROR_CELL:
-            continue  # Already surfaced by ERROR_CELLS check
+            continue
 
         effective: ScalarValue = (
             prov.recalculated_value if prov.recalculated_value is not None else prov.cached_value
@@ -557,35 +944,81 @@ def _check_mapping_and_units(
             continue
 
         num_val = float(effective)  # type: ignore[arg-type]
-        if kpi.expected_unit == UnitScale.PERCENT and abs(num_val) > 2.0:
-            checks.append(
-                ValidationCheck(
-                    check_id=f"kpi_percent_scale_{kpi.kpi_id}",
-                    category=CheckCategory.UNIT_CONSISTENCY,
-                    severity=CheckSeverity.BLOCKER,
-                    message=(
-                        f"KPI {kpi.display_name!r} at {ref} expects fractional PERCENT "
-                        f"(e.g. 0.245 for 24.5%), got {num_val}."
-                    ),
-                    affected_cells=[ref],
-                    actual_value=num_val,
+        if kpi.expected_unit == UnitScale.PERCENT:
+            has_pct_fmt = bool(prov.number_format and "%" in prov.number_format)
+            # Only block likely whole-number percents (e.g., 24.5 entered without % format).
+            # Real >200% growth stored as decimal (e.g. 2.5 formatted 0.0%) passes cleanly!
+            if not has_pct_fmt and abs(num_val) > 1.0:
+                checks.append(
+                    ValidationCheck(
+                        check_id=f"kpi_percent_scale_{kpi.kpi_id}",
+                        category=CheckCategory.UNIT_CONSISTENCY,
+                        severity=CheckSeverity.BLOCKER,
+                        message=(
+                            f"KPI {kpi.display_name!r} at {ref} expects PERCENT with '%' "
+                            f"number format or fractional scale (0.245 for 24.5%), got "
+                            f"{num_val} with format {prov.number_format!r}."
+                        ),
+                        affected_cells=[ref],
+                        actual_value=num_val,
+                    )
                 )
-            )
-        if kpi.expected_unit == UnitScale.USD_MILLIONS and _sheet_declares_thousands(
-            ingested, kpi.sheet
-        ):
-            checks.append(
-                ValidationCheck(
-                    check_id=f"kpi_unit_drift_{kpi.kpi_id}",
-                    category=CheckCategory.UNIT_CONSISTENCY,
-                    severity=CheckSeverity.BLOCKER,
-                    message=(
-                        f"KPI {kpi.display_name!r} expects USD_MILLIONS but sheet {kpi.sheet!r} "
-                        "header declares thousands ($K)."
-                    ),
-                    affected_cells=[ref],
+
+        # Explicit source_sheet/source_cell reconciliation when supplied on KpiSpec.
+        if kpi.source_sheet and kpi.source_cell:
+            if kpi.source_sheet not in ingested.formula_wb.sheetnames:
+                checks.append(
+                    ValidationCheck(
+                        check_id=f"kpi_source_missing_{kpi.kpi_id}",
+                        category=CheckCategory.ACCOUNTING_TIEOUT,
+                        severity=CheckSeverity.BLOCKER,
+                        message=(
+                            f"KPI {kpi.display_name!r} source sheet {kpi.source_sheet!r} "
+                            "does not exist."
+                        ),
+                        affected_cells=[ref],
+                    )
                 )
-            )
+            else:
+                src_val = _effective_numeric(ingested, kpi.source_sheet, kpi.source_cell)
+                src_ref = f"{kpi.source_sheet}!{kpi.source_cell}"
+                tol = 1e-4 if kpi.expected_unit == UnitScale.PERCENT else ACCOUNTING_TOLERANCE
+                if src_val is None or abs(num_val - src_val) > tol:
+                    checks.append(
+                        ValidationCheck(
+                            check_id=f"kpi_source_mismatch_{kpi.kpi_id}",
+                            category=CheckCategory.ACCOUNTING_TIEOUT,
+                            severity=CheckSeverity.BLOCKER,
+                            message=(
+                                f"KPI {kpi.display_name!r} mismatch: {ref}={num_val:.4f} != "
+                                f"{src_ref}={src_val}."
+                            ),
+                            affected_cells=[ref, src_ref],
+                            expected_value=src_val,
+                            actual_value=num_val,
+                        )
+                    )
+
+        kpi_cur, kpi_scale = currency_and_scale_of(kpi.expected_unit)
+        if kpi_cur != Currency.UNKNOWN and kpi_scale != Scale.UNKNOWN:
+            sheet_det = detect_sheet_unit(ingested.formula_wb[kpi.sheet])
+            if sheet_det.is_explicit and (
+                sheet_det.currency != kpi_cur or sheet_det.scale != kpi_scale
+            ):
+                checks.append(
+                    ValidationCheck(
+                        check_id=f"kpi_unit_drift_{kpi.kpi_id}",
+                        category=CheckCategory.UNIT_CONSISTENCY,
+                        severity=CheckSeverity.BLOCKER,
+                        message=(
+                            f"KPI {kpi.display_name!r} expects "
+                            f"{format_unit_label(kpi_cur, kpi_scale)} but sheet {kpi.sheet!r} "
+                            "header declares "
+                            f"{format_unit_label(sheet_det.currency, sheet_det.scale)}."
+                        ),
+                        affected_cells=[ref],
+                    )
+                )
 
     return checks
 
@@ -593,17 +1026,35 @@ def _check_mapping_and_units(
 def validate_workbook(
     ingested: IngestedWorkbook,
     manifest: KpiMappingManifest | None = None,
+    *,
+    allow_unverified_formulas: bool = False,
 ) -> ValidationReport:
-    """Run all financial integrity checks and return a ValidationReport (fail closed)."""
-    resolution = resolve_statement_sheets(ingested.formula_wb.sheetnames)
+    """Run all financial integrity checks and return a fail-closed ValidationReport."""
+    explicit_roles = manifest.sheet_roles if manifest else None
+    resolution = resolve_statement_sheets(
+        ingested.formula_wb.sheetnames,
+        explicit_roles=explicit_roles,
+    )
+    eff_allow_unverified = allow_unverified_formulas or bool(
+        manifest.allow_unverified_formulas if manifest else False
+    )
+
     checks: list[ValidationCheck] = []
+    checks.extend(_check_mapping_confirmation(manifest))
     checks.extend(_check_statement_sheet_presence(resolution))
     checks.extend(_check_error_cells(ingested, manifest, resolution))
     checks.extend(_check_external_links(ingested))
-    checks.extend(_check_cache_freshness(ingested))
-    checks.extend(_check_formula_row_integrity(ingested, resolution))
-    checks.extend(_check_balance_sheet_tieout(ingested, resolution))
-    checks.extend(_check_cf_to_bs_cash_tieout(ingested, resolution))
+    checks.extend(
+        _check_cache_freshness(
+            ingested, allow_unverified_formulas=eff_allow_unverified
+        )
+    )
+    checks.extend(_check_formula_row_integrity(ingested, resolution, manifest))
+    checks.extend(_check_cross_statement_period_alignment(ingested, resolution, manifest))
+    checks.extend(_check_balance_sheet_tieout(ingested, resolution, manifest))
+    checks.extend(_check_cf_to_bs_cash_tieout(ingested, resolution, manifest))
+    checks.extend(_check_kpi_summary_reconciliation(ingested, resolution, manifest))
+    checks.extend(_check_currency_and_scale(ingested, resolution, manifest))
     checks.extend(_check_mapping_and_units(ingested, manifest))
 
     return ValidationReport.from_checks(
