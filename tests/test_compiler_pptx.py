@@ -70,10 +70,10 @@ def test_compile_clean_deck_produces_verified_5_slide_pptx(tmp_path: Path) -> No
         assert footer_shapes, f"Missing footer on slide {slide_idx + 1}"
         assert "acme_q3_2026_clean.xlsx" in footer_shapes[0]
 
-    # Every KPI entry in Slide 2 lineage must actually appear on Slide 2 text
+    # Every KPI entry in Slide 2 lineage must actually appear on Slide 2 text (all 9, zero drops)
     s2_text = " ".join(s.text_frame.text for s in prs.slides[1].shapes if s.has_text_frame)
     s2_entries = [e for e in result.audit_manifest.entries if e.slide_number == 2]
-    assert len(s2_entries) == 8
+    assert len(s2_entries) == 9
     for entry in s2_entries:
         assert entry.rendered_text in s2_text
         assert entry.provenance.workbook_name == "acme_q3_2026_clean.xlsx"

@@ -4,17 +4,15 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1B365D.svg?style=flat-square)](pyproject.toml)
 [![Live Audit Demo](https://img.shields.io/badge/live_demo-GitHub_Pages-1E6F4E.svg?style=flat-square)](https://contactaurawealth-lab.github.io/office-pilot/)
 
-*AI made the deck. OfficePilot proves where the numbers came from.*
+OfficePilot reads Excel financial models (`.xlsx`), runs fail-closed validation against independent recalculation, compiles an editable PowerPoint board deck (`.pptx`) with native charts and paginated KPI/lineage slides, and writes offline HTML/JSON provenance reports.
 
-OfficePilot is a local-first MCP server and CLI for Python 3.11+. It reads Excel financial models (`.xlsx`), verifies formulas and accounting tie-outs independently, compiles an editable 5-slide PowerPoint board deck (`.pptx`) with native charts, and writes an offline HTML/JSON provenance ledger.
-
-Try the interactive output in your browser: **[Live Audit Demo on GitHub Pages](https://contactaurawealth-lab.github.io/office-pilot/)** (includes both the passing clean report and the blocked broken-model report).
+Browser demo: **[Live Audit Demo on GitHub Pages](https://contactaurawealth-lab.github.io/office-pilot/)** (passing clean sample and blocked broken sample).
 
 ## Requirements
 
 - Python `3.11+`
-- [`uv`](https://docs.astral.sh/uv/) (for local source installs and running the test suite)
-- Optional: LibreOffice (`soffice`) for PDF preview rendering or Windows + Microsoft Excel (`uv sync --extra windows-com`) for desktop COM recalculation
+- [`uv`](https://docs.astral.sh/uv/) for source installs and running tests
+- Optional: LibreOffice (`soffice`) for PDF preview export, or Windows + Microsoft Excel (`uv sync --extra windows-com`) for Excel COM recalculation
 
 ## Installation
 
@@ -24,44 +22,58 @@ cd office-pilot
 uv sync --all-extras
 ```
 
-## Configuration
-
-OfficePilot runs with zero external API keys or network calls. To sandbox workbook reads and artifact writes under MCP, pass `--allowed-root <dir>` or set the `OFFICEPILOT_ALLOWED_ROOT` environment variable.
-
 ## Quick start
 
-Run the demo from any directory (both sample workbooks are bundled inside the package):
+Run the bundled clean vs. broken demo from any directory:
 
 ```bash
 uv run officepilot demo --output-dir ./officepilot_demo
 ```
 
-Generated artifacts:
-
-- `./officepilot_demo/clean/acme_q3_2026_board_deck.pptx`: 5-slide editable board deck with native charts, hairline tables, and cell-lineage footers.
-- `./officepilot_demo/clean/acme_q3_2026_board_deck_audit.html`: offline provenance dashboard with search, slide/origin filters, and click-to-copy citations.
-- `./officepilot_demo/broken_override/acme_q3_2026_draft_override.pptx`: draft compiled with explicit override showing the crimson warning banner on every slide.
-
-Compile your own workbook directly from the terminal:
+Compile your own workbook with an optional user-edited JSON mapping file:
 
 ```bash
-uv run officepilot compile path/to/model.xlsx --output-dir ./out --title "Q3 2026 Board Pack"
+uv run officepilot compile path/to/model.xlsx \
+  --mapping path/to/mapping.json \
+  --output-dir ./out \
+  --title "FY27E Board Review"
 ```
 
-## What it catches
+Pass `--allow-blocked --override-reason "..."` only when you intentionally need a watermarked draft. Overrides stamp a crimson warning banner across every slide, persist `override_applied: true` and `override_reason` in `_audit.json`, and display an override alert banner in `_audit.html`.
 
-`officepilot demo` checks `acme_q3_2026_clean.xlsx` (`0` blockers, `59` cell-lineage entries) and refuses `acme_q3_2026_broken.xlsx` (`7` blockers) unless override mode is requested:
+## What is checked (fail closed)
 
-| Check | Category | Example caught in `broken.xlsx` |
+Checks that cannot run block compilation instead of passing silently.
+
+| Check | Category | Behavior |
 | --- | --- | --- |
-| Balance Sheet imbalance | `ACCOUNTING_TIEOUT` | `BS!E10`: Assets `$200.50M` != Liab + Equity `$196.00M` (`+$4.50M`) |
-| CF-to-BS cash tie-out break | `ACCOUNTING_TIEOUT` | `CF!E14` Ending Cash `$69.80M` != `BS!E5` Cash `$71.00M` (`-$1.20M`) |
-| Stale XML cached value | `CACHE_FRESHNESS` | `IS!E7` formula `=E5-E6`: cached `87.0` vs. recalculated `85.0` |
-| Hardcoded override in formula row | `FORMULA_INTEGRITY` | `IS!E14` literal `34.8` breaks peer formulas `B14:D14` |
-| Formula error token | `ERROR_CELLS` | `IS!E20` and `KPI_Summary!B9` evaluate to `#DIV/0!` |
-| External workbook link | `EXTERNAL_LINKS` | `KPI_Summary!B15` references `[ExternalBudget2026.xlsx]Sheet1!B4` |
+| Required statement tabs | `ACCOUNTING_TIEOUT` | Resolves `IS`, `BS`, `CF`, and `KPI_Summary` via `sheet_roles` mapping or unambiguous aliases (e.g., `Balance Sheet`, `P&L`, `Cash Flows`). Blocks missing or ambiguous statements. |
+| Balance Sheet tie-out | `ACCOUNTING_TIEOUT` | Checks `Total Assets == Total Liabilities + Total Equity` (tolerance `0.01`) per period. Blocks missing or unmatched row labels and non-numeric cells. |
+| CF-to-BS cash tie-out | `ACCOUNTING_TIEOUT` | Joins CF Ending Cash and BS Cash strictly by canonical period key (never column position). Blocks missing rows, unmatched periods, and zero overlap. |
+| Cross-statement period alignment | `ACCOUNTING_TIEOUT` | Flags any period present on one statement (`IS`/`BS`/`CF`) but missing on another as a blocker. |
+| KPI summary reconciliation | `ACCOUNTING_TIEOUT` | Reconciles every `KPI_Summary` metric against `IS`/`BS`/`CF` per period by label match or intra-workbook statement formula. Blocks mismatches and untraceable KPIs. |
+| Formula recalculation & cache | `CACHE_FRESHNESS` | Compares XML cached values against `xlcalculator` (or optional `libreoffice`/`excel_com`). Blocks stale caches AND blocks unverified formulas by default (`allow_unverified_formulas: false`). |
+| Formula row integrity | `FORMULA_INTEGRITY` | Detects hardcoded numeric overrides in formula rows with `>= 2` periods and peer-pattern drift (such as shrunk `SUM` ranges) with `>= 3` periods. Warns explicitly when `< 3` periods prevent peer-pattern checks. |
+| Spreadsheet error cells | `ERROR_CELLS` | Blocks `#REF!`, `#DIV/0!`, `#VALUE!`, `#NAME?`, `#N/A`, `#NUM!`, `#NULL!`, `#SPILL!`, and `#CALC!`. |
+| External workbook links | `EXTERNAL_LINKS` | Scans XML relationships (`defusedxml`) and formulas for `[Other.xlsx]` references and blocks them. |
+| Currency, scale & percent units | `UNIT_CONSISTENCY` | Requires explicit, non-conflicting currency (`USD`, `INR`, `EUR`) and scale (`RAW`, `THOUSANDS`, `LAKHS`, `MILLIONS`, `CRORES`). Uses Excel `%` number format to distinguish real `250%` growth (`2.5` formatted `0.0%`) from unformatted whole numbers (`24.5`). |
+| Mapping confirmation | `MAPPING_COMPLETENESS` | Blocks locking or compiling when auto-drafted guesses (`guessed_fields`) have not been confirmed (`confirmed: true`). |
+| Hidden sources | `HIDDEN_DATA` | Warns when mapped KPIs read from hidden sheets, rows, or columns. |
 
-It also flags formula-pattern drift (such as `=1/0` or shrunk `SUM` ranges), empty/text KPIs without coercing to `0.0`, `$K` vs. `$M` or percentage scale drift, and hidden sheets/rows/columns.
+## What is NOT checked
+
+- **Audit assurance / GAAP/IFRS compliance:** OfficePilot verifies arithmetic consistency and formula provenance inside the workbook, not accounting policy judgment, revenue recognition, or external bank balances.
+- **Excel dynamic array / newer functions:** `xlcalculator` cannot evaluate `XLOOKUP`, `LET`, `LAMBDA`, `FILTER`, `UNIQUE`, `SORT`, or `SEQUENCE`. Those cells stay `CACHED_UNVERIFIED` and block by default unless recalculated via LibreOffice or Excel COM.
+- **Multi-sheet visual/PDF fidelity on Linux:** Geometry overlap and text-overflow checks run deterministically in Python, but LibreOffice PDF rendering is optional and skipped when `soffice` is not installed.
+- **Macros or encrypted workbooks:** `.xlsm`, `.xlsb`, `.xltm`, embedded `vbaProject.bin`, and password-protected files are rejected outright.
+
+## Supported layouts and formats
+
+- **Statement tabs:** Standard names (`KPI_Summary`, `IS`, `BS`, `CF`), common aliases (`Income Statement`, `P&L`, `Profit & Loss`, `Balance Sheet`, `Statement of Financial Position`, `Cash Flow`, `Cash Flows`, `Summary`), or any custom tab declared in `mapping.json` (`sheet_roles`).
+- **Row labels:** Canonical labels (including `Total Shareholder Equity` / `Total Stockholders' Equity`) or custom row names declared in `mapping.json` (`row_labels`).
+- **Period headers (ordered chronologically and joined by canonical key):** `Q3 2026`, `Q3-26`, `2026 Q3`, `Q3FY26`, `Sep-26`, `September 2026`, `2026-09`, `FY26A`, `FY27E`, `FY2026`, `2026`, and real Excel date cells.
+- **Currencies & scales:** `USD` (`$`), `INR` (`₹`), `EUR` (`€`) in `RAW`, `THOUSANDS`, `LAKHS`, `MILLIONS`, or `CRORES`. Never assumes USD millions.
+- **Pagination:** Any number of KPIs and periods. KPI scorecards paginate at 9 cards/slide, statement tables at 6 periods/slide, and lineage ledgers at 10 rows/slide with dynamic `i / total` page counts.
 
 ## MCP setup
 
@@ -69,12 +81,10 @@ OfficePilot exposes 4 tools over `stdio`:
 
 | Tool | Purpose |
 | --- | --- |
-| `inspect_workbook` | Security-checks and reads an `.xlsx`, hashes SHA-256, runs initial validation, and proposes a draft `KpiMappingManifest`. |
-| `lock_kpi_mapping` | Verifies workbook SHA-256 and duplicate IDs, returning a locked manifest required for compilation. |
-| `validate_workbook` | Runs accounting tie-out, cache freshness, formula integrity, error, link, and unit checks with exact cell coordinates. |
-| `compile_board_deck` | Re-ingests and re-validates, compiles the 5-slide editable `.pptx`, emits `_audit.json` and `_audit.html`, and runs layout QA. |
-
-Standard config for Claude Desktop (`claude_desktop_config.json`), Claude Code (`.mcp.json`), and Cursor (`.cursor/mcp.json`):
+| `inspect_workbook` | Security-checks and reads an `.xlsx`, hashes SHA-256, runs initial validation, and returns a draft `KpiMappingManifest` (with `guessed_fields` and `confirmed`). |
+| `lock_kpi_mapping` | Verifies SHA-256, duplicate IDs, and confirmation (`confirm_guesses=true` or `confirmed: true`) before locking. |
+| `validate_workbook` | Runs all checks above with exact cell coordinates and expected vs. actual values. |
+| `compile_board_deck` | Re-ingests and re-validates, compiles the editable `.pptx`, emits `_audit.json` and `_audit.html` (recording `override_reason` when overridden), and runs layout QA. |
 
 ```json
 {
@@ -95,20 +105,7 @@ Standard config for Claude Desktop (`claude_desktop_config.json`), Claude Code (
 }
 ```
 
-On Windows with Microsoft Excel installed, opt into live desktop recalculation (`recalc_engine="excel_com"`) after installing `uv sync --extra windows-com`.
-
-## Architecture
-
-```text
-.xlsx workbook
-   -> Ingest & Security Gate (path sandbox, ZIP-bomb/VBA check, defusedxml scan, SHA-256)
-   -> Dual-Pass Loader & Recalc (openpyxl formulas + caches vs. xlcalculator / soffice / excel_com)
-   -> Financial Validator (tie-outs, stale cache, formula integrity, errors, links, units)
-   -> Editable PPTX Compiler (5 slides, native charts/tables, lineage footers, layout guard)
-   -> Standalone Audit Artifacts (_audit.json + offline CSP-locked _audit.html)
-```
-
-## Testing
+## Verification gates
 
 ```bash
 uv run pytest -v
@@ -120,20 +117,7 @@ uv run bandit -r src
 ## Security
 
 - **Local execution:** Zero cloud uploads, telemetry, or external CDNs.
-- **Macro and archive defense:** Blocks `.xlsm`/`.xlsb`, embedded `vbaProject.bin`, ZIP bombs, path traversal, and XXE via `defusedxml`.
-- **Sandboxed MCP I/O:** Enforces `--allowed-root` / `OFFICEPILOT_ALLOWED_ROOT` across reads and writes and blocks `deck_filename` traversal.
-- **XSS-safe offline HTML:** Jinja2 autoescaping enabled with `default-src 'none'` CSP and zero `| safe` workbook interpolation.
+- **Archive & XML defense:** Rejects `.xlsm`/`.xlsb`, embedded `vbaProject.bin`, ZIP bombs (ratio, entry count, total bytes), file-size cap violations, path traversal, symlinks outside `--allowed-root`, and XXE via `defusedxml`.
+- **XSS-safe offline HTML:** Jinja2 autoescaping with `default-src 'none'` CSP and zero `| safe` workbook interpolation.
 
-See [SECURITY.md](SECURITY.md) for the full threat model and reporting process.
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md).
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## License
-
-MIT License. See [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+See [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [LICENSE](LICENSE).
