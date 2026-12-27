@@ -1,0 +1,177 @@
+{
+  "schema_version": "0.1.0",
+  "workbook_name": "acme_q3_2026_clean.xlsx",
+  "workbook_sha256": "414856e0eb7cb2c79a8be688d9744831741d7e71f551546472eed7b5b908212f",
+  "locked": false,
+  "confirmed": true,
+  "guessed_fields": [],
+  "sheet_roles": {
+    "kpi_summary": "KPI_Summary",
+    "income_statement": "IS",
+    "balance_sheet": "BS",
+    "cash_flow": "CF"
+  },
+  "row_labels": {},
+  "period_header_rows": {
+    "KPI_Summary": 4,
+    "IS": 4,
+    "BS": 4,
+    "CF": 4
+  },
+  "currency": "USD",
+  "scale": "MILLIONS",
+  "report_title": "Q3 2026 Financial Review",
+  "allow_unverified_formulas": false,
+  "kpis": [
+    {
+      "kpi_id": "kpi_rev_q3",
+      "display_name": "Revenue",
+      "sheet": "KPI_Summary",
+      "cell": "B5",
+      "expected_unit": "USD_MILLIONS",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": "IS",
+      "source_cell": "E5"
+    },
+    {
+      "kpi_id": "kpi_rev_yoy_q3",
+      "display_name": "YoY Revenue Growth %",
+      "sheet": "KPI_Summary",
+      "cell": "B6",
+      "expected_unit": "PERCENT",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": null,
+      "source_cell": null
+    },
+    {
+      "kpi_id": "kpi_gm_q3",
+      "display_name": "Gross Margin %",
+      "sheet": "KPI_Summary",
+      "cell": "B7",
+      "expected_unit": "PERCENT",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": "IS",
+      "source_cell": "E19"
+    },
+    {
+      "kpi_id": "kpi_ebitda_q3",
+      "display_name": "EBITDA",
+      "sheet": "KPI_Summary",
+      "cell": "B8",
+      "expected_unit": "USD_MILLIONS",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": "IS",
+      "source_cell": "E14"
+    },
+    {
+      "kpi_id": "kpi_ebitda_margin_q3",
+      "display_name": "EBITDA Margin %",
+      "sheet": "KPI_Summary",
+      "cell": "B9",
+      "expected_unit": "PERCENT",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": "IS",
+      "source_cell": "E20"
+    },
+    {
+      "kpi_id": "kpi_ni_q3",
+      "display_name": "Net Income",
+      "sheet": "KPI_Summary",
+      "cell": "B10",
+      "expected_unit": "USD_MILLIONS",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": "IS",
+      "source_cell": "E18"
+    },
+    {
+      "kpi_id": "kpi_fcf_q3",
+      "display_name": "Free Cash Flow",
+      "sheet": "KPI_Summary",
+      "cell": "B11",
+      "expected_unit": "USD_MILLIONS",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": "CF",
+      "source_cell": "E10"
+    },
+    {
+      "kpi_id": "kpi_cash_q3",
+      "display_name": "Cash & Equivalents",
+      "sheet": "KPI_Summary",
+      "cell": "B12",
+      "expected_unit": "USD_MILLIONS",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": "BS",
+      "source_cell": "E5"
+    },
+    {
+      "kpi_id": "kpi_net_debt_q3",
+      "display_name": "Net Debt",
+      "sheet": "KPI_Summary",
+      "cell": "B13",
+      "expected_unit": "USD_MILLIONS",
+      "period_label": "Q3 2026",
+      "required": true,
+      "confidence": 1.0,
+      "source_sheet": null,
+      "source_cell": null
+    }
+  ],
+  "charts": [
+    {
+      "chart_id": "revenue_trend",
+      "title": "Revenue ($M)",
+      "chart_type": "column",
+      "category_sheet": "IS",
+      "category_range": "B4:E4",
+      "value_sheet": "IS",
+      "value_range": "B5:E5",
+      "unit_label": "$M"
+    },
+    {
+      "chart_id": "ebitda_trend",
+      "title": "EBITDA ($M)",
+      "chart_type": "column",
+      "category_sheet": "IS",
+      "category_range": "B4:E4",
+      "value_sheet": "IS",
+      "value_range": "B14:E14",
+      "unit_label": "$M"
+    },
+    {
+      "chart_id": "gross_margin_trend",
+      "title": "Gross Margin %",
+      "chart_type": "line",
+      "category_sheet": "IS",
+      "category_range": "B4:E4",
+      "value_sheet": "IS",
+      "value_range": "B19:E19",
+      "unit_label": "%"
+    },
+    {
+      "chart_id": "fcf_trend",
+      "title": "Free Cash Flow ($M)",
+      "chart_type": "bar",
+      "category_sheet": "CF",
+      "category_range": "B4:E4",
+      "value_sheet": "CF",
+      "value_range": "B10:E10",
+      "unit_label": "$M"
+    }
+  ]
+}

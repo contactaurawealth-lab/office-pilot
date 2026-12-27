@@ -4,7 +4,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1B365D.svg?style=flat-square)](pyproject.toml)
 [![Live Audit Demo](https://img.shields.io/badge/live_demo-GitHub_Pages-1E6F4E.svg?style=flat-square)](https://contactaurawealth-lab.github.io/office-pilot/)
 
-Moving Excel financial models into board decks breaks silently when cached values go stale, formula rows get overwritten, or summary tabs drift from primary statements. OfficePilot builds editable PowerPoint decks from `.xlsx` models for finance analysts and developers, blocking compilation on failed checks and tracing every number back to its source cell.
+Moving Excel models into board decks breaks silently on stale caches, overwritten formulas, and drifting summary tabs. OfficePilot builds editable PowerPoint decks from `.xlsx` files for finance teams and developers, blocking failed checks and tracing every number to its source cell.
 
 **Live output demo:** [GitHub Pages Audit Demo](https://contactaurawealth-lab.github.io/office-pilot/) ([passing report](docs/demo/clean_audit.html) | [blocked report](docs/demo/broken_audit.html)).
 
@@ -30,7 +30,7 @@ flowchart LR
 - **Fail-closed financial validation:** Missing required statement tabs, unmatched row labels, misaligned periods, untraceable summary KPIs, and unverified formulas block compilation instead of passing silently.
 - **Cell-level provenance:** Every rendered KPI, chart point, and statement table cell records its source worksheet, cell coordinate, raw formula, cached value, recalculated value, and verification origin (`FORMULA_VERIFIED`, `FORMULA_CACHED_UNVERIFIED`, `FORMULA_CACHE_MISMATCH`, `CONSTANT_HARDCODED`, `EXTERNAL_LINK`, `ERROR_CELL`, `EMPTY`).
 - **Native editable PowerPoint output:** Generates editable `python-pptx` tables and native charts (never rasterized chart screenshots) with deterministic geometry checks for bounds, overlaps, and text overflow.
-- **User-editable mapping manifest:** A JSON manifest (`--mapping mapping.json`) binds `sheet_roles`, `row_labels`, `period_header_rows`, `currency`, `scale`, `report_title`, KPIs, and charts. Validator and compiler share the same mapping. Auto-drafted guesses require explicit confirmation (`confirmed: true`) before locking or compiling.
+- **User-editable mapping manifest:** A JSON manifest (`--mapping mapping.json`, see [samples/mapping_example.json](samples/mapping_example.json)) binds `sheet_roles`, `row_labels`, `period_header_rows`, `currency`, `scale`, `report_title`, KPIs, and charts. Validator and compiler share the same mapping. Auto-drafted guesses require explicit confirmation (`confirmed: true`) before locking or compiling.
 - **Explicit units and period joining:** Supports `USD`, `INR`, and `EUR` across `RAW`, `THOUSANDS`, `LAKHS`, `MILLIONS`, and `CRORES`. Never assumes USD millions. Parses common period headers (`Q3 2026`, `Q3-26`, `2026 Q3`, `Q3FY26`, `Sep-26`, `September 2026`, `2026-09`, `FY26A`, `FY27E`, and Excel date cells), sorts chronologically, and joins sheets strictly by canonical period key.
 - **Dynamic pagination:** Paginates KPI scorecards (9 cards/slide), statement tables (6 periods/slide), and lineage ledgers (10 rows/slide) with dynamic `i / total` page numbers. Does not silently truncate KPIs past the first 8 or 9.
 - **Local MCP server and CLI:** Ships both a standalone CLI (`demo`, `compile`, `serve`) and a 4-tool FastMCP `stdio` server (`inspect_workbook`, `lock_kpi_mapping`, `validate_workbook`, `compile_board_deck`).

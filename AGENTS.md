@@ -11,7 +11,7 @@ Read the applicable `SKILL.md` files under `.agents/skills/` before editing code
 | Every phase (0–4) | `testing-and-tdd`, `anti-ai-code-slop`, `security-hardening`, `loophole-hunter` (mandatory pre-completion audit) |
 | Phase 2 (PPTX Compiler) | All above + `design-anti-slop`, `humanize-copy` |
 | Phase 3 (HTML Audit Report & MCP Server) | All above + `design-anti-slop`, `humanize-copy` |
-| Phase 4 (README & Launch Kit) | All above + `humanize-copy`, `design-anti-slop` |
+| Phase 4 (README & Launch Kit) | All above + `humanize-copy`, `design-anti-slop`, `readme-contract` |
 
 ## Skill Directory
 
@@ -21,6 +21,7 @@ Read the applicable `SKILL.md` files under `.agents/skills/` before editing code
 - [testing-and-tdd](.agents/skills/testing-and-tdd/SKILL.md) — Red-green-refactor, real `.xlsx`/`.pptx` fixtures, hypothesis property tests, fresh gate logs.
 - [loophole-hunter](.agents/skills/loophole-hunter/SKILL.md) — Pre-completion adversarial audit for stale caches, silent zeros, unit drift, formula overrides, and atomic writes.
 - [anti-ai-code-slop](.agents/skills/anti-ai-code-slop/SKILL.md) — Minimal v0.1 scope, typed errors, verified library APIs, strict mypy, zero fake fallbacks.
+- [readme-contract](.agents/skills/readme-contract/SKILL.md) — 20 product, accuracy, DX, and verification rules for creating or updating `README.md`.
 
 ## Mandatory Verification Gate
 
