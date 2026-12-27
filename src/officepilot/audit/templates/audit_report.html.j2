@@ -278,13 +278,23 @@
         </div>
       </div>
       <div>
-        {% if manifest.validation_report.passed %}
+        {% if manifest.override_applied %}
+          <span class="badge badge-fail badge-cert">OVERRIDE WATERMARK — {{ manifest.validation_report.blocker_count }} Blockers</span>
+        {% elif manifest.validation_report.passed %}
           <span class="badge badge-pass badge-cert">PASSED — 0 Blockers, {{ manifest.validation_report.warning_count }} Warnings</span>
         {% else %}
           <span class="badge badge-fail badge-cert">BLOCKED — {{ manifest.validation_report.blocker_count }} Blockers, {{ manifest.validation_report.warning_count }} Warnings</span>
         {% endif %}
       </div>
     </header>
+    {% if manifest.override_applied %}
+    <div role="alert" style="background:#B42318;color:#FFFFFF;padding:12px 18px;margin-bottom:20px;font-weight:700;font-size:13px;">
+      AUDIT BLOCKERS OVERRIDDEN — UNVERIFIED DRAFT — DO NOT DISTRIBUTE.
+      {% if manifest.override_reason %}
+        Reason: {{ manifest.override_reason }}
+      {% endif %}
+    </div>
+    {% endif %}
 
     <div class="kpi-grid">
       <div class="kpi-card">
@@ -359,10 +369,9 @@
         <input id="lineage-search" class="search-input" type="search" placeholder="Filter by KPI, cell (e.g. IS!E14), formula, or value..." aria-label="Filter lineage ledger">
         <div class="filter-group" id="slide-filters" role="group" aria-label="Filter by slide or origin">
           <button type="button" class="filter-btn active" data-filter-type="all" data-filter-val="all">All</button>
-          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="2">Slide 2</button>
-          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="3">Slide 3</button>
-          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="4">Slide 4</button>
-          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="5">Slide 5</button>
+          {% for sn in manifest.entries | map(attribute='slide_number') | unique | sort %}
+          <button type="button" class="filter-btn" data-filter-type="slide" data-filter-val="{{ sn }}">Slide {{ sn }}</button>
+          {% endfor %}
           <button type="button" class="filter-btn" data-filter-type="origin" data-filter-val="FORMULA_VERIFIED">Verified</button>
           <button type="button" class="filter-btn" data-filter-type="origin" data-filter-val="FORMULA_CACHED_UNVERIFIED">Cached/Unverified</button>
           <button type="button" class="filter-btn" data-filter-type="origin" data-filter-val="CONSTANT_HARDCODED">Hardcoded</button>

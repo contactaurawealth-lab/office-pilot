@@ -160,11 +160,12 @@ def create_server(*, allowed_root: Path | None = None) -> FastMCP:
     def lock_kpi_mapping(
         workbook_path: str,
         manifest_json: str,
+        confirm_guesses: bool = False,
     ) -> KpiMappingManifest:
         """Verify workbook SHA-256 and lock a KPI mapping manifest for deck compilation.
 
-        Rejects empty KPI lists, duplicate KPI/chart IDs, or manifests built from a different
-        workbook version. Returns the locked KpiMappingManifest (locked=true).
+        Rejects empty KPI lists, duplicate KPI/chart IDs, unconfirmed guessed fields, or
+        manifests built from a different workbook version. Returns the locked manifest.
         """
         try:
             manifest = _parse_manifest_json(manifest_json)
@@ -173,7 +174,9 @@ def create_server(*, allowed_root: Path | None = None) -> FastMCP:
                 allowed_root=effective_root,
                 recalc_engine="none",
             ) as wb:
-                return lock_manifest(manifest, wb.metadata.sha256)
+                return lock_manifest(
+                    manifest, wb.metadata.sha256, confirm_guesses=confirm_guesses
+                )
         except OfficePilotError as exc:
             logger.warning("lock_kpi_mapping failed: %s", exc)
             raise ValueError(str(exc)) from exc
@@ -185,6 +188,7 @@ def create_server(*, allowed_root: Path | None = None) -> FastMCP:
         output_dir: str,
         deck_filename: str = "board_deck.pptx",
         allow_blocked: bool = False,
+        override_reason: str | None = None,
         emit_html_report: bool = True,
         emit_json_manifest: bool = True,
         render_previews: bool = False,
@@ -192,11 +196,11 @@ def create_server(*, allowed_root: Path | None = None) -> FastMCP:
             "xlcalculator", "libreoffice", "excel_com", "none"
         ] = "xlcalculator",
     ) -> CompileBoardDeckResponse:
-        """Compile a validated .xlsx model into a 5-slide editable .pptx deck and audit reports.
+        """Compile a validated .xlsx model into an editable .pptx deck and audit reports.
 
         Always re-ingests and re-validates the workbook against the locked manifest before
         writing. Refuses workbooks with blockers unless allow_blocked=true (which stamps a
-        crimson warning banner across every slide).
+        crimson warning banner across every slide and records the override in audit outputs).
         """
         try:
             safe_name = _validate_deck_filename(deck_filename)
@@ -218,6 +222,7 @@ def create_server(*, allowed_root: Path | None = None) -> FastMCP:
                     pptx_path,
                     options=CompileOptions(
                         allow_blocked=allow_blocked,
+                        override_reason=override_reason,
                         allowed_output_root=out_dir,
                     ),
                 )
@@ -255,7 +260,7 @@ def create_server(*, allowed_root: Path | None = None) -> FastMCP:
                 blocker_count=report.blocker_count,
                 warning_count=report.warning_count,
                 override_watermark_applied=(not report.passed and allow_blocked),
-                slide_count=5,
+                slide_count=result.slide_count,
                 lineage_entry_count=len(result.audit_manifest.entries),
                 visual_qa=visual_qa,
             )

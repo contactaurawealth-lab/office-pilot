@@ -11,6 +11,7 @@ from typing import Literal
 
 from officepilot.audit import run_visual_qa, write_audit_html, write_audit_json
 from officepilot.compiler import CompileOptions, compile_deck
+from officepilot.contracts.mapping import load_mapping_file
 from officepilot.exceptions import CompilationBlockedError, OfficePilotError
 from officepilot.ingest import load_workbook_ingested, lock_manifest, propose_kpi_mapping
 from officepilot.ingest.recalc import RecalcEngine
@@ -36,7 +37,9 @@ def _run_pipeline(
     deck_filename: str,
     recalc_engine: RecalcEngine,
     allow_blocked: bool,
-    report_title: str,
+    report_title: str | None = None,
+    mapping_path: Path | None = None,
+    override_reason: str | None = None,
 ) -> tuple[bool, int, int, Path, Path, Path, int, str]:
     out_dir = output_dir.expanduser().resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -44,7 +47,15 @@ def _run_pipeline(
     stem = pptx_target.stem
 
     with load_workbook_ingested(workbook_path, recalc_engine=recalc_engine) as wb:
-        locked = lock_manifest(propose_kpi_mapping(wb), wb.metadata.sha256)
+        if mapping_path is not None:
+            loaded = load_mapping_file(mapping_path)
+            locked = (
+                loaded
+                if loaded.locked
+                else lock_manifest(loaded, wb.metadata.sha256)
+            )
+        else:
+            locked = lock_manifest(propose_kpi_mapping(wb), wb.metadata.sha256)
         report = validate_workbook(wb, locked)
         result = compile_deck(
             wb,
@@ -54,6 +65,7 @@ def _run_pipeline(
             options=CompileOptions(
                 report_title=report_title,
                 allow_blocked=allow_blocked,
+                override_reason=override_reason,
                 allowed_output_root=out_dir,
             ),
         )
@@ -194,7 +206,9 @@ def _cmd_compile(
     deck_filename: str,
     allow_blocked: bool,
     recalc_engine: RecalcEngine,
-    report_title: str,
+    report_title: str | None,
+    mapping_path: Path | None = None,
+    override_reason: str | None = None,
 ) -> int:
     try:
         passed, blockers, warnings, pptx_p, json_p, html_p, entries, qa = _run_pipeline(
@@ -204,6 +218,8 @@ def _cmd_compile(
             recalc_engine=recalc_engine,
             allow_blocked=allow_blocked,
             report_title=report_title,
+            mapping_path=mapping_path,
+            override_reason=override_reason,
         )
     except OfficePilotError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -266,8 +282,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     comp_p.add_argument(
         "--title",
-        default="Q3 2026 Financial Review",
-        help="Cover slide report title.",
+        default=None,
+        help="Cover slide report title (defaults to period from workbook mapping).",
+    )
+    comp_p.add_argument(
+        "--mapping",
+        type=Path,
+        default=None,
+        help="Optional user-edited JSON mapping manifest file.",
+    )
+    comp_p.add_argument(
+        "--override-reason",
+        default=None,
+        help="Optional audit trail reason recorded when --allow-blocked is set.",
     )
     comp_p.add_argument(
         "--allow-blocked",
@@ -310,6 +337,8 @@ def main(argv: list[str] | None = None) -> None:
                 allow_blocked=args.allow_blocked,
                 recalc_engine=args.recalc_engine,
                 report_title=args.title,
+                mapping_path=args.mapping,
+                override_reason=args.override_reason,
             )
         )
 
