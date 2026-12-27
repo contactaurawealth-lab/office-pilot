@@ -33,5 +33,8 @@ class AuditManifest(BaseModel):
     workbook_name: str = Field(min_length=1)
     workbook_sha256: str = Field(min_length=64, max_length=64)
     output_pptx_name: str = Field(min_length=1)
+    report_title: str = "Financial Review"
+    override_applied: bool = False
+    override_reason: str | None = None
     validation_report: ValidationReport
     entries: list[SlideLineageEntry]

@@ -23,12 +23,40 @@ class ValueOrigin(StrEnum):
     EMPTY = "EMPTY"
 
 
+class Currency(StrEnum):
+    """Explicit reporting currency codes."""
+
+    USD = "USD"
+    INR = "INR"
+    EUR = "EUR"
+    UNKNOWN = "UNKNOWN"
+
+
+class Scale(StrEnum):
+    """Explicit reporting magnitude scales."""
+
+    RAW = "RAW"
+    THOUSANDS = "THOUSANDS"
+    LAKHS = "LAKHS"
+    MILLIONS = "MILLIONS"
+    CRORES = "CRORES"
+    UNKNOWN = "UNKNOWN"
+
+
 class UnitScale(StrEnum):
     """Semantic unit/scale classification for financial values."""
 
     USD_MILLIONS = "USD_MILLIONS"
     USD_THOUSANDS = "USD_THOUSANDS"
     USD_RAW = "USD_RAW"
+    INR_CRORES = "INR_CRORES"
+    INR_LAKHS = "INR_LAKHS"
+    INR_MILLIONS = "INR_MILLIONS"
+    INR_THOUSANDS = "INR_THOUSANDS"
+    INR_RAW = "INR_RAW"
+    EUR_MILLIONS = "EUR_MILLIONS"
+    EUR_THOUSANDS = "EUR_THOUSANDS"
+    EUR_RAW = "EUR_RAW"
     PERCENT = "PERCENT"
     RATIO = "RATIO"
     COUNT = "COUNT"

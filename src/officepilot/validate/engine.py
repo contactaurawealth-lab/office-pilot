@@ -15,12 +15,17 @@ from officepilot.contracts.validation import (
     ValidationReport,
 )
 from officepilot.ingest.cell_ref import col_index_to_letter
+from officepilot.ingest.periods import find_sheet_periods
 from officepilot.ingest.recalc import EXCEL_ERROR_TOKENS
+from officepilot.ingest.sheet_roles import (
+    StatementSheetResolution,
+    find_row_by_role,
+    resolve_statement_sheets,
+)
 from officepilot.ingest.workbook import IngestedWorkbook
 
 STATEMENT_SHEETS = ("KPI_Summary", "IS", "BS", "CF")
 ACCOUNTING_TOLERANCE = 0.01
-_PERIOD_RE = re.compile(r"^(?:Q[1-4]\s*\d{4}|FY\s*\d{2,4}|20\d{2})$", re.IGNORECASE)
 _THOUSANDS_HEADER_RE = re.compile(r"(?:\$\s*k\b|\bin\s+thousands\b|\busd\s+thousands\b)", re.I)
 
 
@@ -43,36 +48,49 @@ def _effective_numeric(ingested: IngestedWorkbook, sheet: str, cell: str) -> flo
 def _find_period_columns(ingested: IngestedWorkbook, sheet: str) -> list[tuple[int, str]]:
     if sheet not in ingested.formula_wb.sheetnames:
         return []
-    ws = ingested.formula_wb[sheet]
-    for row_idx in range(1, min(ws.max_row, 15) + 1):
-        periods: list[tuple[int, str]] = []
-        for col_idx in range(2, min(ws.max_column, 20) + 1):
-            val = ws.cell(row=row_idx, column=col_idx).value
-            if isinstance(val, str) and _PERIOD_RE.match(val.strip()):
-                periods.append((col_idx, val.strip()))
-        if periods:
-            return periods
-    return []
+    header = find_sheet_periods(ingested.formula_wb[sheet])
+    if header is None:
+        return []
+    return [(col, p.display_label) for col, p in header.columns]
 
 
-def _find_row_by_labels(
-    ingested: IngestedWorkbook, sheet: str, labels: tuple[str, ...]
-) -> int | None:
-    if sheet not in ingested.formula_wb.sheetnames:
-        return None
-    ws = ingested.formula_wb[sheet]
-    wanted = {lbl.lower() for lbl in labels}
-    for row_idx in range(1, ws.max_row + 1):
-        val = ws.cell(row=row_idx, column=1).value
-        if isinstance(val, str) and val.strip().lower() in wanted:
-            return row_idx
-    return None
+def _check_statement_sheet_presence(
+    resolution: StatementSheetResolution,
+) -> list[ValidationCheck]:
+    checks: list[ValidationCheck] = []
+    for role in resolution.missing_required:
+        checks.append(
+            ValidationCheck(
+                check_id=f"statement_sheet_missing_{role}",
+                category=CheckCategory.ACCOUNTING_TIEOUT,
+                severity=CheckSeverity.BLOCKER,
+                message=(
+                    f"Required statement sheet for role {role!r} could not be located. "
+                    "Rename the tab or map it explicitly in sheet_roles."
+                ),
+            )
+        )
+    for role, matches in sorted(resolution.ambiguous.items()):
+        checks.append(
+            ValidationCheck(
+                check_id=f"statement_sheet_ambiguous_{role}",
+                category=CheckCategory.ACCOUNTING_TIEOUT,
+                severity=CheckSeverity.BLOCKER,
+                message=(
+                    f"Multiple sheets match role {role!r}: {', '.join(matches)}. "
+                    "Specify the exact tab in sheet_roles."
+                ),
+            )
+        )
+    return checks
 
 
 def _check_error_cells(
-    ingested: IngestedWorkbook, manifest: KpiMappingManifest | None
+    ingested: IngestedWorkbook,
+    manifest: KpiMappingManifest | None,
+    resolution: StatementSheetResolution,
 ) -> list[ValidationCheck]:
-    target_sheets: set[str] = {s for s in STATEMENT_SHEETS if s in ingested.formula_wb.sheetnames}
+    target_sheets: set[str] = set(resolution.sheets.values())
     if manifest is not None:
         target_sheets.update(k.sheet for k in manifest.kpis if k.sheet in ingested.formula_wb)
 
@@ -216,9 +234,14 @@ def _check_cache_freshness(ingested: IngestedWorkbook) -> list[ValidationCheck]:
     return checks
 
 
-def _check_formula_row_integrity(ingested: IngestedWorkbook) -> list[ValidationCheck]:
+def _check_formula_row_integrity(
+    ingested: IngestedWorkbook, resolution: StatementSheetResolution
+) -> list[ValidationCheck]:
     overrides: list[ValidationCheck] = []
-    for sheet in ("IS", "BS", "CF"):
+    for role in ("income_statement", "balance_sheet", "cash_flow"):
+        sheet = resolution.sheets.get(role)
+        if not sheet:
+            continue
         periods = _find_period_columns(ingested, sheet)
         if len(periods) < 3:
             continue
@@ -288,24 +311,26 @@ def _check_formula_row_integrity(ingested: IngestedWorkbook) -> list[ValidationC
     ]
 
 
-def _check_balance_sheet_tieout(ingested: IngestedWorkbook) -> list[ValidationCheck]:
-    if "BS" not in ingested.formula_wb.sheetnames:
+def _check_balance_sheet_tieout(
+    ingested: IngestedWorkbook, resolution: StatementSheetResolution
+) -> list[ValidationCheck]:
+    bs_sheet = resolution.sheets.get("balance_sheet")
+    if bs_sheet is None:
         return []
-    periods = _find_period_columns(ingested, "BS")
-    assets_row = _find_row_by_labels(ingested, "BS", ("total assets",))
-    liab_row = _find_row_by_labels(ingested, "BS", ("total liabilities",))
-    equity_row = _find_row_by_labels(
-        ingested, "BS", ("total equity", "total shareholders' equity", "shareholders' equity")
-    )
+    ws = ingested.formula_wb[bs_sheet]
+    periods = _find_period_columns(ingested, bs_sheet)
+    assets_row = find_row_by_role(ws, "total_assets")
+    liab_row = find_row_by_role(ws, "total_liabilities")
+    equity_row = find_row_by_role(ws, "total_equity")
     if not periods or assets_row is None or liab_row is None or equity_row is None:
         return [
             ValidationCheck(
                 check_id="bs_tieout_structure_missing",
                 category=CheckCategory.ACCOUNTING_TIEOUT,
-                severity=CheckSeverity.WARNING,
+                severity=CheckSeverity.BLOCKER,
                 message=(
-                    "Could not locate Total Assets, Total Liabilities, and Total Equity rows "
-                    "on BS for tie-out verification."
+                    f"Could not locate Total Assets, Total Liabilities, and Total Equity rows "
+                    f"on {bs_sheet!r} for tie-out verification."
                 ),
             )
         ]
@@ -313,10 +338,14 @@ def _check_balance_sheet_tieout(ingested: IngestedWorkbook) -> list[ValidationCh
     checks: list[ValidationCheck] = []
     for col_idx, period in periods:
         col = col_index_to_letter(col_idx)
-        assets = _effective_numeric(ingested, "BS", f"{col}{assets_row}")
-        liab = _effective_numeric(ingested, "BS", f"{col}{liab_row}")
-        equity = _effective_numeric(ingested, "BS", f"{col}{equity_row}")
-        affected = [f"BS!{col}{assets_row}", f"BS!{col}{liab_row}", f"BS!{col}{equity_row}"]
+        assets = _effective_numeric(ingested, bs_sheet, f"{col}{assets_row}")
+        liab = _effective_numeric(ingested, bs_sheet, f"{col}{liab_row}")
+        equity = _effective_numeric(ingested, bs_sheet, f"{col}{equity_row}")
+        affected = [
+            f"{bs_sheet}!{col}{assets_row}",
+            f"{bs_sheet}!{col}{liab_row}",
+            f"{bs_sheet}!{col}{equity_row}",
+        ]
         if assets is None or liab is None or equity is None:
             checks.append(
                 ValidationCheck(
@@ -340,7 +369,7 @@ def _check_balance_sheet_tieout(ingested: IngestedWorkbook) -> list[ValidationCh
                     category=CheckCategory.ACCOUNTING_TIEOUT,
                     severity=CheckSeverity.BLOCKER,
                     message=(
-                        f"Balance Sheet imbalance in {period} (BS!{col}{assets_row}): "
+                        f"Balance Sheet imbalance in {period} ({bs_sheet}!{col}{assets_row}): "
                         f"Assets {assets:.2f} != Liabilities + Equity {rhs:.2f} "
                         f"(delta {diff:+.2f}, tolerance {ACCOUNTING_TOLERANCE:.2f})."
                     ),
@@ -364,24 +393,27 @@ def _check_balance_sheet_tieout(ingested: IngestedWorkbook) -> list[ValidationCh
     return checks
 
 
-def _check_cf_to_bs_cash_tieout(ingested: IngestedWorkbook) -> list[ValidationCheck]:
-    if "CF" not in ingested.formula_wb.sheetnames or "BS" not in ingested.formula_wb.sheetnames:
+def _check_cf_to_bs_cash_tieout(
+    ingested: IngestedWorkbook, resolution: StatementSheetResolution
+) -> list[ValidationCheck]:
+    cf_sheet = resolution.sheets.get("cash_flow")
+    bs_sheet = resolution.sheets.get("balance_sheet")
+    if cf_sheet is None or bs_sheet is None:
         return []
-    cf_periods = _find_period_columns(ingested, "CF")
-    bs_periods = {label: col_idx for col_idx, label in _find_period_columns(ingested, "BS")}
-    cf_end_row = _find_row_by_labels(
-        ingested, "CF", ("ending cash", "cash at end of period", "closing cash")
-    )
-    bs_cash_row = _find_row_by_labels(
-        ingested, "BS", ("cash & equivalents", "cash and equivalents", "cash")
-    )
+    cf_periods = _find_period_columns(ingested, cf_sheet)
+    bs_periods = {label: col_idx for col_idx, label in _find_period_columns(ingested, bs_sheet)}
+    cf_end_row = find_row_by_role(ingested.formula_wb[cf_sheet], "ending_cash")
+    bs_cash_row = find_row_by_role(ingested.formula_wb[bs_sheet], "cash")
     if not cf_periods or not bs_periods or cf_end_row is None or bs_cash_row is None:
         return [
             ValidationCheck(
                 check_id="cf_bs_cash_structure_missing",
                 category=CheckCategory.ACCOUNTING_TIEOUT,
-                severity=CheckSeverity.WARNING,
-                message="Could not locate CF Ending Cash and BS Cash rows for tie-out.",
+                severity=CheckSeverity.BLOCKER,
+                message=(
+                    f"Could not locate {cf_sheet!r} Ending Cash and {bs_sheet!r} Cash rows "
+                    "for tie-out."
+                ),
             )
         ]
 
@@ -391,9 +423,9 @@ def _check_cf_to_bs_cash_tieout(ingested: IngestedWorkbook) -> list[ValidationCh
             continue
         cf_col = col_index_to_letter(cf_col_idx)
         bs_col = col_index_to_letter(bs_periods[period])
-        cf_end = _effective_numeric(ingested, "CF", f"{cf_col}{cf_end_row}")
-        bs_cash = _effective_numeric(ingested, "BS", f"{bs_col}{bs_cash_row}")
-        affected = [f"CF!{cf_col}{cf_end_row}", f"BS!{bs_col}{bs_cash_row}"]
+        cf_end = _effective_numeric(ingested, cf_sheet, f"{cf_col}{cf_end_row}")
+        bs_cash = _effective_numeric(ingested, bs_sheet, f"{bs_col}{bs_cash_row}")
+        affected = [f"{cf_sheet}!{cf_col}{cf_end_row}", f"{bs_sheet}!{bs_col}{bs_cash_row}"]
         if cf_end is None or bs_cash is None:
             checks.append(
                 ValidationCheck(
@@ -416,8 +448,8 @@ def _check_cf_to_bs_cash_tieout(ingested: IngestedWorkbook) -> list[ValidationCh
                     category=CheckCategory.ACCOUNTING_TIEOUT,
                     severity=CheckSeverity.BLOCKER,
                     message=(
-                        f"CF-to-BS cash tie-out failed in {period}: CF!{cf_col}{cf_end_row} "
-                        f"Ending Cash {cf_end:.2f} != BS!{bs_col}{bs_cash_row} Cash "
+                        f"CF-to-BS cash tie-out failed in {period}: {cf_sheet}!{cf_col}{cf_end_row}"
+                        f" Ending Cash {cf_end:.2f} != {bs_sheet}!{bs_col}{bs_cash_row} Cash "
                         f"{bs_cash:.2f} (delta {diff:+.2f})."
                     ),
                     affected_cells=affected,
@@ -562,14 +594,16 @@ def validate_workbook(
     ingested: IngestedWorkbook,
     manifest: KpiMappingManifest | None = None,
 ) -> ValidationReport:
-    """Run all Phase 1 financial integrity checks and return a ValidationReport."""
+    """Run all financial integrity checks and return a ValidationReport (fail closed)."""
+    resolution = resolve_statement_sheets(ingested.formula_wb.sheetnames)
     checks: list[ValidationCheck] = []
-    checks.extend(_check_error_cells(ingested, manifest))
+    checks.extend(_check_statement_sheet_presence(resolution))
+    checks.extend(_check_error_cells(ingested, manifest, resolution))
     checks.extend(_check_external_links(ingested))
     checks.extend(_check_cache_freshness(ingested))
-    checks.extend(_check_formula_row_integrity(ingested))
-    checks.extend(_check_balance_sheet_tieout(ingested))
-    checks.extend(_check_cf_to_bs_cash_tieout(ingested))
+    checks.extend(_check_formula_row_integrity(ingested, resolution))
+    checks.extend(_check_balance_sheet_tieout(ingested, resolution))
+    checks.extend(_check_cf_to_bs_cash_tieout(ingested, resolution))
     checks.extend(_check_mapping_and_units(ingested, manifest))
 
     return ValidationReport.from_checks(
