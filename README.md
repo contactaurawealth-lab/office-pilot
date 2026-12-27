@@ -1,14 +1,12 @@
-# OfficePilot
+# OfficePilot: Excel to PowerPoint Financial Report Compiler & MCP Server
 
 [![MIT License](https://img.shields.io/badge/license-MIT-1B365D.svg?style=flat-square)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-1B365D.svg?style=flat-square)](pyproject.toml)
 [![Live Audit Demo](https://img.shields.io/badge/live_demo-GitHub_Pages-1E6F4E.svg?style=flat-square)](https://contactaurawealth-lab.github.io/office-pilot/)
 
-OfficePilot converts financial Excel workbooks (`.xlsx`) into editable PowerPoint reporting decks (`.pptx`), with defined financial consistency checks and cell-level traceability from presentation outputs back to source workbook cells.
+Moving Excel financial models into board decks breaks silently when cached values go stale, formula rows get overwritten, or summary tabs drift from primary statements. OfficePilot builds editable PowerPoint decks from `.xlsx` models for finance analysts and developers, blocking compilation on failed checks and tracing every number back to its source cell.
 
-**The problem:** Analysts routinely copy numbers from Excel into board decks, manually reformat tables, and lose track of stale cached values, broken formula rows, or mismatched summary tabs before review. OfficePilot automates the deck build locally while blocking compilation whenever required checks fail or cannot run.
-
-**Try the live output:** [GitHub Pages Audit Demo](https://contactaurawealth-lab.github.io/office-pilot/) (inspect both the passing clean report [docs/demo/clean_audit.html](docs/demo/clean_audit.html) and the blocked broken report [docs/demo/broken_audit.html](docs/demo/broken_audit.html)).
+**Live output demo:** [GitHub Pages Audit Demo](https://contactaurawealth-lab.github.io/office-pilot/) ([passing report](docs/demo/clean_audit.html) | [blocked report](docs/demo/broken_audit.html)).
 
 ## How OfficePilot works
 
@@ -39,14 +37,14 @@ flowchart LR
 
 ## Conventional vs. OfficePilot workflow
 
-| Step | Conventional analyst workflow | OfficePilot workflow |
-| --- | --- | --- |
-| Pull latest numbers | Manually copy/paste ranges or paste-link across sheets and slides | Dual-pass reads `.xlsx` formulas and saved XML caches directly |
-| Catch broken model links | Spot-check totals manually before the meeting | Blocks on BS imbalance, CF-to-BS cash break, KPI mismatch, stale cache, `#REF!`/`#DIV/0!`, and external links |
-| Align periods across tabs | Eyeball column positions across IS, BS, and CF | Joins every statement strictly by canonical period key and blocks misaligned period sets |
-| Document cell sources | Build manual footnote references or leave numbers uncited | Emits visible source footers on every slide plus searchable `_audit.html` and `_audit.json` |
-| Regenerate after model edits | Re-paste tables, re-align charts, and re-verify footnotes | Re-run one command; manifest SHA-256 enforces re-locking when the workbook changes |
-| Draft with known errors | Informal verbal caveat or "DRAFT" text added by hand | Refuses compilation by default; explicit override stamps a crimson banner on every slide and logs `override_reason` |
+| Step | Manual copy/paste & static templates | Basic Excel-to-PPTX scripts | OfficePilot |
+| --- | --- | --- | --- |
+| Pull latest numbers | Copy/paste ranges across sheets and slides | Reads saved values blindly (trusts stale XML caches) | Dual-pass reads `.xlsx` formulas and saved XML caches directly |
+| Catch broken model links | Spot-check totals by eye before meetings | Rarely checks accounting equations or row overrides | Blocks on BS imbalance, CF-to-BS cash break, KPI mismatch, stale cache, `#REF!`/`#DIV/0!`, and external links |
+| Align periods across tabs | Eyeball column positions across IS, BS, and CF | Often indexes sheets by column number | Joins every statement strictly by canonical period key and blocks misaligned period sets |
+| Document cell sources | Build footnotes by hand or omit citations | Usually drops provenance after export | Emits visible source footers on every slide plus searchable `_audit.html` and `_audit.json` |
+| Regenerate after model edits | Re-paste tables, charts, and footnotes | Re-runs with no check against stale mappings | SHA-256 locks manifest to workbook; changes require re-locking |
+| Draft with known errors | Informal verbal caveat or manual "DRAFT" label | Emits deck with wrong numbers looking finished | Refuses compilation by default; explicit override stamps a crimson banner on every slide and logs `override_reason` |
 
 *OfficePilot does not publish unmeasured time-savings percentages; evaluate workflow speed on your own reporting models.*
 
@@ -231,10 +229,18 @@ See [SECURITY.md](SECURITY.md) for the full security policy and vulnerability re
 
 *Different engines can yield minor floating-point or function-compatibility differences; validation tolerances are `0.01` for currency tie-outs and `1e-4` for percentage ratios.*
 
+## Failure behavior
+
+- **Malformed, macro-enabled, or unsafe archives:** Rejected on ingest with `SecurityError` or `IngestionError` before `openpyxl` opens the file.
+- **Validation blockers (no override):** Compilation raises `CompilationBlockedError` and writes **no** `.pptx` file.
+- **Explicit override (`--allow-blocked`):** Compiles a watermarked draft with a crimson banner on every slide, `override_applied: true`, and `override_reason` recorded in `_audit.json` and `_audit.html`.
+- **Layout collisions or out-of-bounds shapes:** Strict layout guard raises `LayoutViolationError` before replacing the destination `.pptx`.
+- **Unverified or failed recalculation:** Cells that `xlcalculator` cannot evaluate stay `FORMULA_CACHED_UNVERIFIED` and block by default unless `allow_unverified_formulas: true` is explicitly set in the manifest.
+
 ## Limitations and known constraints
 
 - **No custom PowerPoint template/master loader:** Uses a fixed institutional 16:9 layout (`Calibri`, warm alabaster/navy theme). Slide count expands only via pagination for extra KPIs, periods, or ledger rows.
-- **No live Windows Excel COM verification in Linux CI:** `excel_com` is implemented with unit/guard tests, but end-to-end COM execution requires Windows with Excel desktop installed.
+- **Optional engines untested on Linux:** `libreoffice` and `excel_com` paths exist with unit/guard tests, but live desktop recalculation requires `soffice` or Windows with Excel desktop installed.
 - **CI workflow status:** `.github/workflows/ci.yml` exists locally in git history, but requires a GitHub token with the `workflow` OAuth scope to be pushed onto `origin/main`.
 - **Single-workbook scope:** External workbook links are blocked rather than resolved offline.
 
@@ -266,7 +272,7 @@ uv run mypy src
 uv run bandit -r src
 ```
 
-Test suites include property-based tests (`hypothesis`), real `.xlsx`/`.pptx` round-trip inspections, adversarial security/XSS tests, layout stress tests, in-memory MCP `ClientSession` tests, and a **17-workbook messy corpus** (`tests/test_messy_corpus.py`) verifying zero false passes.
+Coding standards configured in [pyproject.toml](pyproject.toml): Python `3.11+`, Ruff (`line-length = 100`, rules `E, F, I, UP, B, S, SIM`), strict `mypy` (`strict = true`), and Bandit (`src/`). Test suites include property-based tests (`hypothesis`), real `.xlsx`/`.pptx` round-trip inspections, adversarial security/XSS tests, layout stress tests, in-memory MCP `ClientSession` tests, and a **17-workbook messy corpus** (`tests/test_messy_corpus.py`) verifying zero false passes.
 
 ## Troubleshooting
 
